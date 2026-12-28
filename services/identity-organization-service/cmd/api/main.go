@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -17,8 +16,7 @@ import (
 	jwtsecurity "github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/infrastructure/security/jwt"
 	passwordsecurity "github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/infrastructure/security/password"
 	"github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/platform"
-	"github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/transport/http/handlers"
-	"github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/transport/http/routes"
+	transporthttp "github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/transport/http"
 	"github.com/gin-gonic/gin"
 )
 
@@ -73,23 +71,10 @@ func run() error {
 	}
 
 	gin.SetMode(cfg.Server.Mode)
-	router := newRouter(authService)
+	router := transporthttp.NewRouter(authService)
 
 	if err := router.Run(fmt.Sprintf(":%d", cfg.Server.Port)); err != nil {
 		return fmt.Errorf("run HTTP server: %w", err)
 	}
 	return nil
-}
-
-func newRouter(authService appidentity.AuthService) *gin.Engine {
-	router := gin.New()
-	router.Use(gin.Logger(), gin.Recovery())
-	router.GET("/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-	routes.RegisterIdentityRoutes(
-		router.Group("/api/v1/identity"),
-		handlers.NewIdentityHandler(authService),
-	)
-	return router
 }
