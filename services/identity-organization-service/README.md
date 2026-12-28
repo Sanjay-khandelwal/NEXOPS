@@ -38,3 +38,6 @@ goose -dir migrations postgres "postgres://postgres@localhost:5432/identity_orga
 | `DB_PASSWORD` | empty | PostgreSQL password |
 | `DB_NAME` | `identity_organization` | PostgreSQL database name |
 | `DB_SSLMODE` | `disable` | PostgreSQL SSL mode |
+| `JWT_SECRET` | required | JWT signing secret, at least 32 bytes |
+| `JWT_ISSUER` | `identity-organization-service` | JWT issuer |
+| `JWT_EXPIRY` | `15m` | Access-token lifetime as a Go duration |

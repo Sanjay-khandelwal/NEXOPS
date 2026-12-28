@@ -11,6 +11,7 @@ import (
 type Config struct {
 	Server   ServerConfig
 	Database DatabaseConfig
+	JWT      JWTConfig
 }
 
 func Load() (Config, error) {
@@ -29,9 +30,15 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	jwt, err := loadJWTConfig(fileValues)
+	if err != nil {
+		return Config{}, err
+	}
+
 	return Config{
 		Server:   server,
 		Database: database,
+		JWT:      jwt,
 	}, nil
 }
 

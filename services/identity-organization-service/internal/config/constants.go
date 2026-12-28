@@ -9,6 +9,9 @@ const (
 	EnvDatabasePassword = "DB_PASSWORD"
 	EnvDatabaseName     = "DB_NAME"
 	EnvDatabaseSSLMode  = "DB_SSLMODE"
+	EnvJWTSecret        = "JWT_SECRET"
+	EnvJWTIssuer        = "JWT_ISSUER"
+	EnvJWTExpiry        = "JWT_EXPIRY"
 )
 
 const (
@@ -19,4 +22,6 @@ const (
 	DefaultDatabaseUser    = "postgres"
 	DefaultDatabaseName    = "identity_organization"
 	DefaultDatabaseSSLMode = "disable"
+	DefaultJWTIssuer       = "identity-organization-service"
+	DefaultJWTExpiry       = "15m"
 )

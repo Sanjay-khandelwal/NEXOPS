@@ -1,1 +1,10 @@
 package routes
+
+import (
+	"github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/transport/http/handlers"
+	"github.com/gin-gonic/gin"
+)
+
+func RegisterIdentityRoutes(router *gin.RouterGroup, handler *handlers.IdentityHandler) {
+	router.POST("/register", handler.Register)
+}

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	appidentity "github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/application/identity"
 	domainidentity "github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/domain/identity"
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -127,6 +126,3 @@ func (s *JWTService) ValidateAccessToken(ctx context.Context, tokenString string
 		ExpiresAt: claims.ExpiresAt.Unix(),
 	}, nil
 }
-
-// Compile-time interface implementation check.
-var _ appidentity.TokenService = (*JWTService)(nil)
