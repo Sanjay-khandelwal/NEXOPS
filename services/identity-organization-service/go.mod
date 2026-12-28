@@ -1,6 +1,6 @@
 module github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service
 
-go 1.26.8
+go 1.26.3
 
 require github.com/gin-gonic/gin v1.12.0
 
