@@ -5,82 +5,52 @@ interface AuthLayoutProps {
   children: ReactNode
 }
 
-const highlights = [
-  'One secure identity for your organization',
-  'Keep teams and access in one place',
-  'Built to grow with your workflow',
-]
+const serviceAreas = ['Cloud infrastructure', 'Identity', 'Access control']
 const currentYear = new Date().getFullYear()
 
 export function AuthLayout({ children }: AuthLayoutProps) {
   return (
-    <main className="mx-auto grid min-h-screen max-w-[1440px] bg-white lg:grid-cols-2">
-      <aside className="relative hidden overflow-hidden bg-slate-950 px-12 py-10 text-white lg:flex lg:flex-col lg:justify-between xl:px-20">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-36 -top-32 size-[34rem] rounded-full border border-white/10"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-12 -top-8 size-[26rem] rounded-full border border-white/10"
-        />
-        <div className="relative z-10">
-          <BrandMark />
-        </div>
+    <main className="grid min-h-screen bg-white lg:grid-cols-[1fr_1fr]">
+      <aside className="flex min-h-[260px] flex-col bg-slate-950 px-6 py-7 text-white sm:px-10 lg:min-h-screen lg:px-14 lg:py-10 xl:px-20">
+        <BrandMark />
 
-        <div className="relative z-10 max-w-xl pb-16">
-          <p className="mb-5 text-xs font-semibold uppercase tracking-[0.24em] text-cyan-300">
-            Identity, organized
+        <div className="mx-auto mt-12 w-full max-w-xl lg:my-auto lg:py-8">
+          <p className="mb-5 text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">
+            Multi-cloud operations
           </p>
-          <h2 className="max-w-lg text-4xl font-semibold leading-tight tracking-tight xl:text-5xl">
-            A better foundation for the way your team works.
+          <h2 className="max-w-lg text-3xl font-semibold leading-tight tracking-tight sm:text-4xl xl:text-5xl">
+            A clearer view of your cloud operations.
           </h2>
-          <p className="mt-6 max-w-md text-base leading-7 text-slate-300">
-            Bring your people and organization together with a clear, secure
-            identity experience.
+          <p className="mt-5 max-w-md text-sm leading-6 text-slate-300 sm:text-base sm:leading-7">
+            Manage infrastructure, teams, and access from one secure
+            workspace.
           </p>
-          <ul className="mt-10 space-y-4">
-            {highlights.map((highlight) => (
+
+          <ul className="mt-9 divide-y divide-white/10 border-y border-white/10 sm:flex sm:divide-x sm:divide-y-0">
+            {serviceAreas.map((area) => (
               <li
-                className="flex items-center gap-3 text-sm text-slate-200"
-                key={highlight}
+                className="py-3 text-sm text-slate-300 sm:flex-1 sm:px-4 sm:first:pl-0 sm:last:pr-0"
+                key={area}
               >
-                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-cyan-300/15 text-cyan-300">
-                  <svg
-                    aria-hidden="true"
-                    className="size-4"
-                    fill="none"
-                    viewBox="0 0 20 20"
-                  >
-                    <path
-                      d="m5 10 3.2 3.2L15.5 6"
-                      stroke="currentColor"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="2"
-                    />
-                  </svg>
-                </span>
-                {highlight}
+                {area}
               </li>
             ))}
           </ul>
         </div>
 
-        <p className="relative z-10 text-xs text-slate-500">
+        <p className="mt-8 hidden text-xs text-slate-500 sm:block lg:mt-0">
           © {currentYear} NexOps
         </p>
       </aside>
 
-      <section className="flex min-h-screen flex-col px-5 py-8 sm:px-10 lg:px-12 lg:py-12 xl:px-20">
-        <div className="mb-10 lg:hidden">
-          <BrandMark />
+      <section className="flex min-h-screen flex-col justify-center px-5 py-8 sm:px-10 lg:px-12 lg:py-6 xl:px-20">
+        <div className="mx-auto w-full max-w-md">
+          {children}
+          <p className="mt-8 text-center text-xs leading-5 text-slate-500">
+            By continuing, you agree to keep your account information accurate
+            and secure.
+          </p>
         </div>
-        <div className="my-auto w-full max-w-md self-center">{children}</div>
-        <p className="mt-12 text-center text-xs leading-5 text-slate-500">
-          By continuing, you agree to keep your account information accurate and
-          secure.
-        </p>
       </section>
     </main>
   )

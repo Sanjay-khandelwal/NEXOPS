@@ -89,7 +89,7 @@ export function RegisterForm() {
   }
 
   return (
-    <form className="space-y-5" onSubmit={handleSubmit}>
+    <form className="space-y-3" onSubmit={handleSubmit}>
       {error && <Alert tone="error">{error}</Alert>}
 
       <TextField
@@ -141,7 +141,7 @@ export function RegisterForm() {
         value={form.confirmPassword}
       />
 
-      <div className="pt-2">
+      <div className="pt-1">
         <Button loading={isSubmitting} type="submit">
           {isSubmitting ? 'Creating your account…' : 'Create account'}
           {!isSubmitting && (
