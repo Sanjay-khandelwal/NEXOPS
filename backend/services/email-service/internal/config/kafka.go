@@ -12,8 +12,6 @@ type KafkaConfig struct {
 	Brokers                []string
 	ConsumerGroup          string
 	EmailVerificationTopic string
-	EmailVerificationDLQ   string
-	ConsumerWorkers        int
 	ConsumerMaxRetries     int
 	ConsumerRetryBackoff   time.Duration
 }
@@ -34,10 +32,6 @@ func loadKafkaConfig(fileValues map[string]string) (KafkaConfig, error) {
 		brokers[i] = broker
 	}
 
-	workers, err := configInt(fileValues, envKafkaConsumerWorkers, defaultKafkaConsumerWorkers, 1, 0)
-	if err != nil {
-		return KafkaConfig{}, fmt.Errorf("configure Kafka: %w", err)
-	}
 	retries, err := configInt(fileValues, envKafkaConsumerMaxRetries, defaultKafkaConsumerMaxRetries, 0, 0)
 	if err != nil {
 		return KafkaConfig{}, fmt.Errorf("configure Kafka: %w", err)
@@ -47,12 +41,16 @@ func loadKafkaConfig(fileValues map[string]string) (KafkaConfig, error) {
 		return KafkaConfig{}, fmt.Errorf("configure Kafka: %w", err)
 	}
 
+	consumerGroup := strings.TrimSpace(configValue(fileValues, envKafkaConsumerGroup, defaultKafkaConsumerGroup))
+	topic := strings.TrimSpace(configValue(fileValues, envKafkaEmailVerificationTopic, defaultKafkaEmailVerificationTopic))
+	if strings.TrimSpace(consumerGroup) == "" || strings.TrimSpace(topic) == "" {
+		return KafkaConfig{}, fmt.Errorf("configure Kafka: consumer group and verification topic are required")
+	}
+
 	return KafkaConfig{
 		Brokers:                brokers,
-		ConsumerGroup:          configValue(fileValues, envKafkaConsumerGroup, defaultKafkaConsumerGroup),
-		EmailVerificationTopic: configValue(fileValues, envKafkaEmailVerificationTopic, defaultKafkaEmailVerificationTopic),
-		EmailVerificationDLQ:   configValue(fileValues, envKafkaEmailVerificationDLQTopic, defaultKafkaEmailVerificationDLQTopic),
-		ConsumerWorkers:        workers,
+		ConsumerGroup:          consumerGroup,
+		EmailVerificationTopic: topic,
 		ConsumerMaxRetries:     retries,
 		ConsumerRetryBackoff:   backoff,
 	}, nil
