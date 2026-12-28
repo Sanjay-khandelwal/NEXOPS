@@ -7,4 +7,5 @@ import (
 
 func RegisterIdentityRoutes(router *gin.RouterGroup, handler *handlers.IdentityHandler) {
 	router.POST("/register", handler.Register)
+	router.POST("/email/verify", handler.VerifyEmail)
 }

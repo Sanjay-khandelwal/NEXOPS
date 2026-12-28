@@ -55,3 +55,22 @@ func (h *IdentityHandler) Register(c *gin.Context) {
 		CreatedAt:     user.CreatedAt,
 	})
 }
+
+func (h *IdentityHandler) VerifyEmail(c *gin.Context) {
+	req := &request.VerifyEmailRequest{}
+	if err := request.BindAndValidate(c, req); err != nil {
+		response.Respond(c, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+
+	if err := h.authService.VerifyEmail(c.Request.Context(), req.Token); errors.Is(err, domainuser.ErrInvalidEmailVerificationToken) {
+		response.Respond(c, http.StatusBadRequest, "invalid or expired email verification token", nil)
+		return
+	} else if err != nil {
+		_ = c.Error(err)
+		response.Respond(c, http.StatusInternalServerError, "internal server error", nil)
+		return
+	}
+
+	response.Respond(c, http.StatusOK, "email verified", nil)
+}

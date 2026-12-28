@@ -12,6 +12,7 @@ const (
 	EnvJWTSecret        = "JWT_SECRET"
 	EnvJWTIssuer        = "JWT_ISSUER"
 	EnvJWTExpiry        = "JWT_EXPIRY"
+	EnvKafkaBrokers     = "KAFKA_BROKERS"
 )
 
 const (
@@ -24,4 +25,5 @@ const (
 	DefaultDatabaseSSLMode = "disable"
 	DefaultJWTIssuer       = "identity-organization-service"
 	DefaultJWTExpiry       = "15m"
+	DefaultKafkaBrokers    = "localhost:9092"
 )

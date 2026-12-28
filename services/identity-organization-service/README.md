@@ -12,6 +12,12 @@ The server exposes `GET /health`. Configuration is loaded from `.env` when prese
 process environment variables take precedence.
 Copy `.env.example` to `.env` and adjust the values for your environment.
 
+After registration, the service saves a SHA-256 hash of a random verification token
+for 24 hours and publishes the raw token to the `identity.email.verification` Kafka
+topic. An email-service consumer must use that event to deliver the verification link.
+Submit the token to `POST /api/v1/identity/email/verify` as `{"token":"..."}` to verify
+the address. Tokens are single-use and expired tokens are rejected.
+
 ## Database migrations
 
 The server applies pending migrations from `migrations/` automatically at startup.
@@ -41,3 +47,4 @@ goose -dir migrations postgres "postgres://postgres@localhost:5432/identity_orga
 | `JWT_SECRET` | required | JWT signing secret, at least 32 bytes |
 | `JWT_ISSUER` | `identity-organization-service` | JWT issuer |
 | `JWT_EXPIRY` | `15m` | Access-token lifetime as a Go duration |
+| `KAFKA_BROKERS` | `localhost:9092` | Comma-separated Kafka broker addresses |

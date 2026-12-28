@@ -12,7 +12,9 @@ import (
 	appidentity "github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/application/identity"
 	"github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/config"
 	"github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/infrastructure/database"
+	kafkamessaging "github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/infrastructure/messaging/kafka"
 	"github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/infrastructure/postgres"
+	emailverification "github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/infrastructure/security/emailverification"
 	jwtsecurity "github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/infrastructure/security/jwt"
 	passwordsecurity "github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/infrastructure/security/password"
 	"github.com/Sanjay-khandelwal/NEXOPS/services/identity-organization-service/internal/platform"
@@ -61,10 +63,20 @@ func run() error {
 		return err
 	}
 
+	kafkaProducer := kafkamessaging.NewProducer(cfg.Kafka.Brokers)
+	defer func() {
+		if err := kafkaProducer.Close(); err != nil {
+			log.Printf("close Kafka producer: %v", err)
+		}
+	}()
+
 	authService, err := appidentity.NewAuthService(
 		postgres.NewUserRepository(db),
 		passwordsecurity.NewBcryptPasswordHasher(),
 		tokenService,
+		kafkaProducer,
+		postgres.NewEmailVerificationRepository(db),
+		emailverification.NewTokenService(),
 	)
 	if err != nil {
 		return fmt.Errorf("configure auth service: %w", err)

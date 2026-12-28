@@ -12,6 +12,7 @@ type Config struct {
 	Server   ServerConfig
 	Database DatabaseConfig
 	JWT      JWTConfig
+	Kafka    KafkaConfig
 }
 
 func Load() (Config, error) {
@@ -35,10 +36,16 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	kafka, err := loadKafkaConfig(fileValues)
+	if err != nil {
+		return Config{}, err
+	}
+
 	return Config{
 		Server:   server,
 		Database: database,
 		JWT:      jwt,
+		Kafka:    kafka,
 	}, nil
 }
 
