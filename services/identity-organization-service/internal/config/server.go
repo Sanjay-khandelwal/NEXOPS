@@ -7,6 +7,7 @@ import (
 
 type ServerConfig struct {
 	Port int
+	Mode string
 }
 
 func loadServerConfig(fileValues map[string]string) (ServerConfig, error) {
@@ -14,7 +15,15 @@ func loadServerConfig(fileValues map[string]string) (ServerConfig, error) {
 	if err != nil {
 		return ServerConfig{}, fmt.Errorf("configure server: %w", err)
 	}
-	return ServerConfig{Port: port}, nil
+
+	mode := configValue(fileValues, EnvGinMode, DefaultGinMode)
+	switch mode {
+	case "debug", "release", "test":
+	default:
+		return ServerConfig{}, fmt.Errorf("configure server: %s must be debug, release, or test", EnvGinMode)
+	}
+
+	return ServerConfig{Port: port, Mode: mode}, nil
 }
 
 func configPort(fileValues map[string]string, key string, fallback int) (int, error) {

@@ -2,6 +2,7 @@ package config
 
 const (
 	EnvServerPort       = "SERVER"
+	EnvGinMode          = "GIN_MODE"
 	EnvDatabaseHost     = "DB_HOST"
 	EnvDatabasePort     = "DB_PORT"
 	EnvDatabaseUser     = "DB_USER"
@@ -12,6 +13,7 @@ const (
 
 const (
 	DefaultServerPort      = 8080
+	DefaultGinMode         = "release"
 	DefaultDatabaseHost    = "localhost"
 	DefaultDatabasePort    = 5432
 	DefaultDatabaseUser    = "postgres"
