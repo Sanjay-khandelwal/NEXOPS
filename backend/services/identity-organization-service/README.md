@@ -15,8 +15,21 @@ Copy `.env.example` to `.env` and adjust the values for your environment.
 After registration, the service saves a SHA-256 hash of a random verification token
 for 24 hours and publishes the raw token to the `identity.email.verification` Kafka
 topic. An email-service consumer must use that event to deliver the verification link.
+Kafka publishing is asynchronous: registration does not wait for broker delivery,
+and delivery failures are logged. The queue is in memory, so a process crash can
+lose messages that have not yet been delivered.
 Submit the token to `POST /api/v1/identity/email/verify` as `{"token":"..."}` to verify
 the address. Tokens are single-use and expired tokens are rejected.
+
+For local development, create the topic before registering users:
+
+```bash
+docker exec kafka /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server kafka:29092 \
+  --create --if-not-exists \
+  --topic identity.email.verification \
+  --partitions 3 --replication-factor 1
+```
 
 ## Database migrations
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
@@ -19,12 +20,23 @@ func NewProducer(brokers []string) *Producer {
 			Addr:         kafkago.TCP(brokers...),
 			Balancer:     &kafkago.Hash{},
 			RequiredAcks: kafkago.RequireAll,
-			Async:        false,
+			Async:        true,
+			Completion: func(messages []kafkago.Message, err error) {
+				if err == nil {
+					return
+				}
+
+				topic := "<unknown>"
+				if len(messages) > 0 {
+					topic = messages[0].Topic
+				}
+				log.Printf("Kafka publish failed for topic %q: %v", topic, err)
+			},
 		},
 	}
 }
 
-func (p *Producer) Publish(ctx context.Context,topic string,key string,value any) error {
+func (p *Producer) Publish(ctx context.Context, topic string, key string, value any) error {
 	if topic == "" || key == "" {
 		return errors.New("topic and key are required")
 	}

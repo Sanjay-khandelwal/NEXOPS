@@ -15,7 +15,7 @@ registration.
 
 3. Open the URL printed by Vite (normally `http://localhost:5173`).
 
-Vite proxies `/api` requests to `http://localhost:8080`. The registration form
+Vite proxies `/api` requests to `http://localhost:8081`. The registration form
 posts to `/api/v1/identity/register`. After registration, the service publishes
 the email-verification event to Kafka; delivery requires the email service's
 consumer to be running.

@@ -24,6 +24,8 @@ export function RegisterForm() {
   const [error, setError] = useState<string | null>(null)
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const passwordsMismatch =
+    form.confirmPassword.length > 0 && form.password !== form.confirmPassword
 
   function updateField(field: keyof RegistrationFormState, value: string) {
     setForm((current) => ({ ...current, [field]: value }))
@@ -34,8 +36,7 @@ export function RegisterForm() {
     event.preventDefault()
     setError(null)
 
-    if (form.password !== form.confirmPassword) {
-      setError('Your passwords do not match.')
+    if (passwordsMismatch) {
       return
     }
 
@@ -137,6 +138,7 @@ export function RegisterForm() {
         minLength={8}
         name="confirm_password"
         onChange={(event) => updateField('confirmPassword', event.target.value)}
+        error={passwordsMismatch ? 'Passwords do not match.' : undefined}
         required
         value={form.confirmPassword}
       />
