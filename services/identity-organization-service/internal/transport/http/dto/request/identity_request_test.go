@@ -1,45 +1,50 @@
 package request
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
 
-func TestRegisterRequestValidate(t *testing.T) {
+	"github.com/gin-gonic/gin"
+)
+
+func TestBindAndValidate(t *testing.T) {
 	tests := []struct {
 		name    string
-		request RegisterRequest
+		body    string
+		target  any
 		wantErr bool
 	}{
 		{
-			name: "valid request",
-			request: RegisterRequest{
-				Email:    "user@example.com",
-				FullName: "Example User",
-				Password: "password123",
-			},
+			name:   "valid registration",
+			body:   `{"email":"user@example.com","full_name":"Example User","password":"password123"}`,
+			target: &RegisterRequest{},
 		},
 		{
-			name: "invalid email",
-			request: RegisterRequest{
-				Email:    "not-an-email",
-				FullName: "Example User",
-				Password: "password123",
-			},
+			name:    "invalid registration email",
+			body:    `{"email":"not-an-email","full_name":"Example User","password":"password123"}`,
+			target:  &RegisterRequest{},
+			wantErr: true,
+		},
+		{
+			name:    "login requires password",
+			body:    `{"email":"user@example.com"}`,
+			target:  &LoginRequest{},
 			wantErr: true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := tt.request.Validate()
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tt.body))
+			ctx.Request.Header.Set("Content-Type", "application/json")
+
+			err := BindAndValidate(ctx, tt.target)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("Validate() error = %v, wantErr %v", err, tt.wantErr)
+				t.Fatalf("BindAndValidate() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
-	}
-}
-
-func TestLoginRequestValidateRequiresPassword(t *testing.T) {
-	err := (LoginRequest{Email: "user@example.com"}).Validate()
-	if err == nil {
-		t.Fatal("Validate() succeeded with an empty password")
 	}
 }
