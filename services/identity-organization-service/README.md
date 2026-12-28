@@ -4,13 +4,29 @@ Identity and organization service with a Gin HTTP server.
 
 ## Development
 
-- `make run` starts the API entry point.
+- `make run` connects to PostgreSQL, applies pending Goose migrations, then starts the API.
 - `make test` runs Go tests.
 - `make build` builds the API.
 
 The server exposes `GET /health`. Configuration is loaded from `.env` when present;
 process environment variables take precedence.
 Copy `.env.example` to `.env` and adjust the values for your environment.
+
+## Database migrations
+
+The server applies pending migrations from `migrations/` automatically at startup.
+The database itself must already exist. To manage migrations manually, use Goose:
+
+```bash
+goose -dir migrations postgres "postgres://postgres@localhost:5432/identity_organization?sslmode=disable" up
+```
+
+Migration status and rollback commands:
+
+```bash
+goose -dir migrations postgres "postgres://postgres@localhost:5432/identity_organization?sslmode=disable" status
+goose -dir migrations postgres "postgres://postgres@localhost:5432/identity_organization?sslmode=disable" down
+```
 
 | Variable | Default | Description |
 | --- | --- | --- |
