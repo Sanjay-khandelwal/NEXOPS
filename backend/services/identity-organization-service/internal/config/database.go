@@ -1,8 +1,6 @@
 package config
 
-import (
-	"fmt"
-)
+import "fmt"
 
 type DatabaseConfig struct {
 	Host     string
@@ -13,18 +11,18 @@ type DatabaseConfig struct {
 	SSLMode  string
 }
 
-func loadDatabaseConfig(fileValues map[string]string) (DatabaseConfig, error) {
-	port, err := configPort(fileValues, EnvDatabasePort, DefaultDatabasePort)
+func loadDatabaseConfig() (DatabaseConfig, error) {
+	port, err := configPort(EnvDatabasePort, DefaultDatabasePort)
 	if err != nil {
 		return DatabaseConfig{}, fmt.Errorf("configure database: %w", err)
 	}
 
 	return DatabaseConfig{
-		Host:     configValue(fileValues, EnvDatabaseHost, DefaultDatabaseHost),
+		Host:     configValue(EnvDatabaseHost, DefaultDatabaseHost),
 		Port:     port,
-		User:     configValue(fileValues, EnvDatabaseUser, DefaultDatabaseUser),
-		Password: configValue(fileValues, EnvDatabasePassword, ""),
-		Name:     configValue(fileValues, EnvDatabaseName, DefaultDatabaseName),
-		SSLMode:  configValue(fileValues, EnvDatabaseSSLMode, DefaultDatabaseSSLMode),
+		User:     configValue(EnvDatabaseUser, DefaultDatabaseUser),
+		Password: configValue(EnvDatabasePassword, ""),
+		Name:     configValue(EnvDatabaseName, DefaultDatabaseName),
+		SSLMode:  configValue(EnvDatabaseSSLMode, DefaultDatabaseSSLMode),
 	}, nil
 }

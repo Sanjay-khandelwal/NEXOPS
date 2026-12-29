@@ -7,13 +7,13 @@ type ServerConfig struct {
 	Port        int
 }
 
-func loadServerConfig(fileValues map[string]string) (ServerConfig, error) {
-	port, err := configInt(fileValues, envAppPort, defaultAppPort, 1, 65535)
+func loadServerConfig() (ServerConfig, error) {
+	port, err := configInt(envAppPort, defaultAppPort, 1, 65535)
 	if err != nil {
 		return ServerConfig{}, fmt.Errorf("configure server: %w", err)
 	}
 	return ServerConfig{
-		Environment: configValue(fileValues, envAppEnvironment, defaultAppEnvironment),
+		Environment: configValue(envAppEnvironment, defaultAppEnvironment),
 		Port:        port,
 	}, nil
 }

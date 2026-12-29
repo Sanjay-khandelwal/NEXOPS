@@ -15,19 +15,19 @@ type EmailConfig struct {
 	RequestTimeout  time.Duration
 }
 
-func loadEmailConfig(fileValues map[string]string) (EmailConfig, error) {
-	timeout, err := configDuration(fileValues, envEmailRequestTimeout, defaultEmailRequestTimeout)
+func loadEmailConfig() (EmailConfig, error) {
+	timeout, err := configDuration(envEmailRequestTimeout, defaultEmailRequestTimeout)
 	if err != nil {
 		return EmailConfig{}, fmt.Errorf("configure email: %w", err)
 	}
-	provider := strings.ToLower(strings.TrimSpace(configValue(fileValues, envEmailProvider, defaultEmailProvider)))
+	provider := strings.ToLower(strings.TrimSpace(configValue(envEmailProvider, defaultEmailProvider)))
 
 	return EmailConfig{
 		Provider:        provider,
-		ResendAPIKey:    configValue(fileValues, envResendAPIKey, ""),
-		ResendFromEmail: configValue(fileValues, envResendFromEmail, ""),
-		ResendFromName:  configValue(fileValues, envResendFromName, defaultResendFromName),
-		VerificationURL: configValue(fileValues, envEmailVerificationURL, ""),
+		ResendAPIKey:    configValue(envResendAPIKey, ""),
+		ResendFromEmail: configValue(envResendFromEmail, ""),
+		ResendFromName:  configValue(envResendFromName, defaultResendFromName),
+		VerificationURL: configValue(envEmailVerificationURL, ""),
 		RequestTimeout:  timeout,
 	}, nil
 }

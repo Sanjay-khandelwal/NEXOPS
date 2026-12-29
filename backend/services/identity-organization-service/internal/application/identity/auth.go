@@ -54,24 +54,6 @@ func NewAuthService(
 	emailVerificationTokenStore EmailVerificationTokenStore,
 	emailVerificationTokenService EmailVerificationTokenService,
 ) (AuthService, error) {
-	if users == nil {
-		return nil, errors.New("user repository is required")
-	}
-	if passwords == nil {
-		return nil, errors.New("password hasher is required")
-	}
-	if tokenService == nil {
-		return nil, errors.New("token service is required")
-	}
-	if emailVerificationPublisher == nil {
-		return nil, errors.New("email verification publisher is required")
-	}
-	if emailVerificationTokenStore == nil {
-		return nil, errors.New("email verification token store is required")
-	}
-	if emailVerificationTokenService == nil {
-		return nil, errors.New("email verification token service is required")
-	}
 
 	return &authService{
 		users:                         users,
@@ -126,7 +108,7 @@ func (s *authService) Register(ctx context.Context, email, fullName, password st
 		VerificationToken: verificationToken,
 		ExpiresAt:         verificationExpiresAt,
 	}); err != nil {
-		return nil, fmt.Errorf("publish email verification request: %w", err)
+		fmt.Println("publish email verification request: %w", err)
 	}
 
 	return withoutPasswordHash(user), nil
