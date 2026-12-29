@@ -16,7 +16,6 @@ func TestLoadBuildsNestedEnvironmentConfig(t *testing.T) {
 	t.Setenv(envEmailVerificationURL, "https://example.test/verify")
 	t.Setenv(envKafkaBrokers, " kafka-a:9092, kafka-b:9093 ")
 	t.Setenv(envKafkaConsumerGroup, "email-test")
-	t.Setenv(envKafkaEmailVerificationTopic, "identity.email.verification.test")
 	t.Setenv(envKafkaConsumerMaxRetries, "4")
 	t.Setenv(envKafkaConsumerRetryBackoff, "2s")
 
@@ -42,7 +41,6 @@ func TestLoadBuildsNestedEnvironmentConfig(t *testing.T) {
 func TestLoadRejectsInvalidBrokerPort(t *testing.T) {
 	t.Setenv(envKafkaBrokers, "kafka:70000")
 	t.Setenv(envKafkaConsumerGroup, "email-test")
-	t.Setenv(envKafkaEmailVerificationTopic, "verification")
 
 	if _, err := Load(); err == nil {
 		t.Fatal("Load() error = nil, want invalid broker port error")

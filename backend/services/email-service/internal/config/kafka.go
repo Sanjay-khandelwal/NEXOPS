@@ -9,11 +9,10 @@ import (
 )
 
 type KafkaConfig struct {
-	Brokers                []string
-	ConsumerGroup          string
-	EmailVerificationTopic string
-	ConsumerMaxRetries     int
-	ConsumerRetryBackoff   time.Duration
+	Brokers              []string
+	ConsumerGroup        string
+	ConsumerMaxRetries   int
+	ConsumerRetryBackoff time.Duration
 }
 
 func loadKafkaConfig() (KafkaConfig, error) {
@@ -42,16 +41,14 @@ func loadKafkaConfig() (KafkaConfig, error) {
 	}
 
 	consumerGroup := strings.TrimSpace(configValue(envKafkaConsumerGroup, defaultKafkaConsumerGroup))
-	topic := strings.TrimSpace(configValue(envKafkaEmailVerificationTopic, defaultKafkaEmailVerificationTopic))
-	if strings.TrimSpace(consumerGroup) == "" || strings.TrimSpace(topic) == "" {
-		return KafkaConfig{}, fmt.Errorf("configure Kafka: consumer group and verification topic are required")
+	if consumerGroup == "" {
+		return KafkaConfig{}, fmt.Errorf("configure Kafka: consumer group is required")
 	}
 
 	return KafkaConfig{
-		Brokers:                brokers,
-		ConsumerGroup:          consumerGroup,
-		EmailVerificationTopic: topic,
-		ConsumerMaxRetries:     retries,
-		ConsumerRetryBackoff:   backoff,
+		Brokers:              brokers,
+		ConsumerGroup:        consumerGroup,
+		ConsumerMaxRetries:   retries,
+		ConsumerRetryBackoff: backoff,
 	}, nil
 }
