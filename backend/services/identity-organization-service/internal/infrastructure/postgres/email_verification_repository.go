@@ -128,8 +128,10 @@ func defaultOrganizationSlug(fullName, userID string) string {
 		base = "organization"
 	}
 	suffix := strings.ReplaceAll(userID, "-", "")
-	if len(suffix) > 8 {
-		suffix = suffix[:8]
+	const slugSuffix = "-organization-"
+	maxBaseLength := 150 - len(slugSuffix) - len(suffix)
+	if len(base) > maxBaseLength {
+		base = strings.TrimRight(base[:maxBaseLength], "-")
 	}
-	return base + "-organization-" + suffix
+	return base + slugSuffix + suffix
 }
