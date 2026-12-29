@@ -19,7 +19,14 @@ Kafka publishing is asynchronous: registration does not wait for broker delivery
 and delivery failures are logged. The queue is in memory, so a process crash can
 lose messages that have not yet been delivered.
 Submit the token to `POST /api/v1/identity/email/verify` as `{"token":"..."}` to verify
-the address. Tokens are single-use and expired tokens are rejected.
+the address. Tokens are single-use and expired tokens are rejected. Successful
+verification creates a default organization for the user and an active membership.
+
+Login is available at `POST /api/v1/identity/login`. It requires a verified email
+and returns a short-lived access token and a rotating refresh token. Send the refresh
+token to `POST /api/v1/identity/refresh` to rotate the pair, or to
+`POST /api/v1/identity/logout` to revoke it. Refresh tokens are opaque, stored hashed,
+and replaced on use. The login response includes the user's default organization ID.
 
 For local development, create the topic before registering users:
 
@@ -60,4 +67,5 @@ goose -dir migrations postgres "postgres://postgres@localhost:5432/identity_orga
 | `JWT_SECRET` | required | JWT signing secret, at least 32 bytes |
 | `JWT_ISSUER` | `identity-organization-service` | JWT issuer |
 | `JWT_EXPIRY` | `15m` | Access-token lifetime as a Go duration |
+| `JWT_REFRESH_EXPIRY` | `720h` | Refresh-token lifetime as a Go duration |
 | `KAFKA_BROKERS` | `localhost:9092` | Comma-separated Kafka broker addresses |

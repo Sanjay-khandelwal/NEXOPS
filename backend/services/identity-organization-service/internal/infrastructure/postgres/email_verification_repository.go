@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	domainuser "github.com/Sanjay-khandelwal/NEXOPS/backend/services/identity-organization-service/internal/domain/user"
@@ -70,8 +71,65 @@ func (r *EmailVerificationRepository) VerifyEmailVerificationToken(ctx context.C
 	} else if err != nil {
 		return nil, fmt.Errorf("mark user email verified: %w", err)
 	}
+	if err := ensureDefaultOrganization(ctx, tx, user); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit email verification: %w", err)
 	}
 	return user, nil
+}
+
+func ensureDefaultOrganization(ctx context.Context, tx *sqlx.Tx, user *domainuser.User) error {
+	const findQuery = `
+		SELECT organization_id::text
+		FROM tbl_organization_members
+		WHERE user_id = $1::uuid AND is_default = TRUE`
+	if err := tx.QueryRowContext(ctx, findQuery, user.ID).Scan(&user.DefaultOrganizationID); err == nil {
+		return nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("find user's default organization: %w", err)
+	}
+
+	organizationName := strings.TrimSpace(user.FullName) + "'s Organization"
+	organizationSlug := defaultOrganizationSlug(user.FullName, user.ID)
+	const createOrganizationQuery = `
+		INSERT INTO tbl_organizations (name, slug, created_by)
+		VALUES ($1, $2, $3::uuid)
+		RETURNING id::text`
+	if err := tx.QueryRowContext(ctx, createOrganizationQuery, organizationName, organizationSlug, user.ID).
+		Scan(&user.DefaultOrganizationID); err != nil {
+		return fmt.Errorf("create default organization: %w", err)
+	}
+
+	const addMemberQuery = `
+		INSERT INTO tbl_organization_members (organization_id, user_id, status, is_default)
+		VALUES ($1::uuid, $2::uuid, 'active', TRUE)`
+	if _, err := tx.ExecContext(ctx, addMemberQuery, user.DefaultOrganizationID, user.ID); err != nil {
+		return fmt.Errorf("add user to default organization: %w", err)
+	}
+	return nil
+}
+
+func defaultOrganizationSlug(fullName, userID string) string {
+	var slug strings.Builder
+	lastHyphen := true
+	for _, character := range strings.ToLower(fullName) {
+		if character >= 'a' && character <= 'z' || character >= '0' && character <= '9' {
+			slug.WriteRune(character)
+			lastHyphen = false
+		} else if !lastHyphen {
+			slug.WriteByte('-')
+			lastHyphen = true
+		}
+	}
+	base := strings.Trim(slug.String(), "-")
+	if base == "" {
+		base = "organization"
+	}
+	suffix := strings.ReplaceAll(userID, "-", "")
+	if len(suffix) > 8 {
+		suffix = suffix[:8]
+	}
+	return base + "-organization-" + suffix
 }

@@ -21,6 +21,8 @@ type PasswordHasher interface {
 type AuthService interface {
 	Register(ctx context.Context, email, fullName, password string) (*domainuser.User, error)
 	Login(ctx context.Context, email, password string) (*domainidentity.LoginResult, error)
+	Refresh(ctx context.Context, refreshToken string) (*domainidentity.TokenPair, error)
+	Logout(ctx context.Context, refreshToken string) error
 	VerifyEmail(ctx context.Context, token string) error
 }
 
@@ -42,8 +44,8 @@ type EmailVerificationTokenService interface {
 type authService struct {
 	users                         domainuser.Repository
 	passwords                     PasswordHasher
-	tokenService                  TokenService
-	emailEventPublisher            EmailEventPublisher
+	tokenService                  TokenOperations
+	emailEventPublisher           EmailEventPublisher
 	emailVerificationTokenStore   EmailVerificationTokenStore
 	emailVerificationTokenService EmailVerificationTokenService
 }
@@ -51,7 +53,7 @@ type authService struct {
 func NewAuthService(
 	users domainuser.Repository,
 	passwords PasswordHasher,
-	tokenService TokenService,
+	tokenService TokenOperations,
 	emailEventPublisher EmailEventPublisher,
 	emailVerificationTokenStore EmailVerificationTokenStore,
 	emailVerificationTokenService EmailVerificationTokenService,
@@ -61,7 +63,7 @@ func NewAuthService(
 		users:                         users,
 		passwords:                     passwords,
 		tokenService:                  tokenService,
-		emailEventPublisher:            emailEventPublisher,
+		emailEventPublisher:           emailEventPublisher,
 		emailVerificationTokenStore:   emailVerificationTokenStore,
 		emailVerificationTokenService: emailVerificationTokenService,
 	}, nil
@@ -141,15 +143,30 @@ func (s *authService) Login(ctx context.Context, email, password string) (*domai
 		return nil, ErrInvalidCredentials
 	}
 
-	accessToken, err := s.tokenService.GenerateAccessToken(ctx, user.ID)
+	if !user.EmailVerified {
+		return nil, ErrEmailNotVerified
+	}
+	if user.Status != "active" {
+		return nil, ErrInvalidCredentials
+	}
+
+	tokens, err := s.tokenService.Issue(ctx, user.ID)
 	if err != nil {
-		return nil, fmt.Errorf("generate access token: %w", err)
+		return nil, fmt.Errorf("issue login tokens: %w", err)
 	}
 
 	return &domainidentity.LoginResult{
-		User:        withoutPasswordHash(user),
-		AccessToken: accessToken,
+		User:   withoutPasswordHash(user),
+		Tokens: *tokens,
 	}, nil
+}
+
+func (s *authService) Refresh(ctx context.Context, refreshToken string) (*domainidentity.TokenPair, error) {
+	return s.tokenService.Refresh(ctx, refreshToken)
+}
+
+func (s *authService) Logout(ctx context.Context, refreshToken string) error {
+	return s.tokenService.Revoke(ctx, refreshToken)
 }
 
 func (s *authService) VerifyEmail(ctx context.Context, token string) error {

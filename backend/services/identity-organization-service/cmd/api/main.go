@@ -40,7 +40,7 @@ func run() error {
 		return fmt.Errorf("load configuration: %w", err)
 	}
 
-	tokenService, err := jwtsecurity.NewJWTService(cfg.JWT.Secret, cfg.JWT.Issuer, cfg.JWT.Expiry)
+	accessTokenService, err := jwtsecurity.NewJWTService(cfg.JWT.Secret, cfg.JWT.Issuer, cfg.JWT.Expiry)
 	if err != nil {
 		return fmt.Errorf("configure JWT service: %w", err)
 	}
@@ -61,6 +61,16 @@ func run() error {
 
 	if err := database.Migrate(ctx, db, migrationsDir); err != nil {
 		return err
+	}
+
+	tokenService, err := appidentity.NewTokenService(
+		accessTokenService,
+		postgres.NewRefreshTokenRepository(db),
+		cfg.JWT.Expiry,
+		cfg.JWT.RefreshExpiry,
+	)
+	if err != nil {
+		return fmt.Errorf("configure token service: %w", err)
 	}
 
 	kafkaProducer := kafkamessaging.NewProducer(cfg.Kafka.Brokers)

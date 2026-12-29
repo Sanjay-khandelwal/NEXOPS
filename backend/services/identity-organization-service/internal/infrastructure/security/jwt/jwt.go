@@ -24,7 +24,10 @@ type JWTService struct {
 
 type jwtClaims struct {
 	jwt.RegisteredClaims
+	TokenUse string `json:"token_use"`
 }
+
+const accessTokenUse = "access"
 
 func NewJWTService(secret string, issuer string, expiry time.Duration) (*JWTService, error) {
 
@@ -60,6 +63,7 @@ func (s *JWTService) GenerateAccessToken(ctx context.Context, userID string) (st
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(s.expiry)),
 		},
+		TokenUse: accessTokenUse,
 	}
 
 	token := jwt.NewWithClaims(
@@ -112,7 +116,7 @@ func (s *JWTService) ValidateAccessToken(ctx context.Context, tokenString string
 		return nil, ErrInvalidToken
 	}
 
-	if claims.Subject == "" {
+	if claims.Subject == "" || claims.TokenUse != accessTokenUse {
 		return nil, ErrInvalidToken
 	}
 
@@ -123,6 +127,7 @@ func (s *JWTService) ValidateAccessToken(ctx context.Context, tokenString string
 	return &domainidentity.TokenClaims{
 		UserID:    claims.Subject,
 		Issuer:    claims.Issuer,
+		TokenType: claims.TokenUse,
 		ExpiresAt: claims.ExpiresAt.Unix(),
 	}, nil
 }

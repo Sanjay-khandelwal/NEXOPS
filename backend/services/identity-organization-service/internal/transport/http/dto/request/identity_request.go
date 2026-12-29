@@ -15,6 +15,10 @@ type LoginRequest struct {
 	Password string `json:"password" validate:"required"`
 }
 
+type RefreshTokenRequest struct {
+	RefreshToken string `json:"refresh_token" validate:"required,min=32,max=256"`
+}
+
 type VerifyEmailRequest struct {
 	Token string `json:"token" validate:"required,min=32,max=256"`
 }

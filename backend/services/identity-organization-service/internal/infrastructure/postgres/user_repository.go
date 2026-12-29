@@ -63,10 +63,13 @@ func (r *UserRepository) Create(ctx context.Context, user *domainuser.User) erro
 
 func (r *UserRepository) FindByEmail(ctx context.Context, email string) (*domainuser.User, error) {
 	const query = `
-		SELECT id::text, email, password_hash, full_name, status,
-			email_verified, created_at, updated_at
-		FROM tbl_users
-		WHERE email = $1`
+		SELECT u.id::text, u.email, u.password_hash, u.full_name, u.status,
+			u.email_verified, u.created_at, u.updated_at,
+			COALESCE(default_member.organization_id::text, '')
+		FROM tbl_users AS u
+		LEFT JOIN tbl_organization_members AS default_member
+			ON default_member.user_id = u.id AND default_member.is_default = TRUE
+		WHERE u.email = $1`
 
 	user := &domainuser.User{}
 	err := r.db.QueryRowContext(ctx, query, email).Scan(
@@ -78,6 +81,7 @@ func (r *UserRepository) FindByEmail(ctx context.Context, email string) (*domain
 		&user.EmailVerified,
 		&user.CreatedAt,
 		&user.UpdatedAt,
+		&user.DefaultOrganizationID,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domainuser.ErrNotFound

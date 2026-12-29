@@ -12,18 +12,20 @@ const (
 	EnvJWTSecret        = "JWT_SECRET"
 	EnvJWTIssuer        = "JWT_ISSUER"
 	EnvJWTExpiry        = "JWT_EXPIRY"
+	EnvJWTRefreshExpiry = "JWT_REFRESH_EXPIRY"
 	EnvKafkaBrokers     = "KAFKA_BROKERS"
 )
 
 const (
-	DefaultServerPort      = 8080
-	DefaultGinMode         = "release"
-	DefaultDatabaseHost    = "localhost"
-	DefaultDatabasePort    = 5432
-	DefaultDatabaseUser    = "postgres"
-	DefaultDatabaseName    = "identity_organization"
-	DefaultDatabaseSSLMode = "disable"
-	DefaultJWTIssuer       = "identity-organization-service"
-	DefaultJWTExpiry       = "15m"
-	DefaultKafkaBrokers    = "localhost:9092"
+	DefaultServerPort       = 8080
+	DefaultGinMode          = "release"
+	DefaultDatabaseHost     = "localhost"
+	DefaultDatabasePort     = 5432
+	DefaultDatabaseUser     = "postgres"
+	DefaultDatabaseName     = "identity_organization"
+	DefaultDatabaseSSLMode  = "disable"
+	DefaultJWTIssuer        = "identity-organization-service"
+	DefaultJWTExpiry        = "15m"
+	DefaultJWTRefreshExpiry = "720h"
+	DefaultKafkaBrokers     = "localhost:9092"
 )
