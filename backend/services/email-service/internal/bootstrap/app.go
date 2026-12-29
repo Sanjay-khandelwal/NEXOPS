@@ -34,7 +34,10 @@ func NewApp(cfg *config.Config, server *gin.Engine) error {
 		}
 	}()
 
-	sender := email.NewResendProvider(&cfg.Email)
+	sender, err := email.NewProvider(&cfg.Email)
+	if err != nil {
+		return fmt.Errorf("create email provider: %w", err)
+	}
 	renderer := emailtemplate.NewRenderer()
 	emailService, err := application.NewEmailIdentityService(sender, renderer, cfg.Email.VerificationURL)
 	if err != nil {

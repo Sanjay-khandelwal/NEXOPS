@@ -21,13 +21,13 @@ func NewResendProvider(email *config.EmailConfig) *ResendProvider {
 	}
 }
 
-func (r *ResendProvider) Send(ctx context.Context, to, subject, html string) error {
-	log.Printf("sending email: subject=%q", subject)
+func (r *ResendProvider) Send(ctx context.Context, message application.EmailMessage) error {
+	log.Printf("sending email through Resend: subject=%q", message.Subject)
 	params := &resend.SendEmailRequest{
 		From:    r.fromEmail,
-		To:      []string{to},
-		Subject: subject,
-		Html:    html,
+		To:      []string{message.To},
+		Subject: message.Subject,
+		Html:    message.HTML,
 	}
 	_, err := r.client.Emails.SendWithContext(ctx, params)
 	return err

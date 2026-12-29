@@ -19,6 +19,11 @@ type EmailIdentityService struct {
 	verificationBase *url.URL
 }
 
+const (
+	VerificationEmailSubject = "Verify your email address"
+	WelcomeEmailSubject      = "Welcome to NexOps"
+)
+
 func NewEmailIdentityService(sender EmailSender, templates EmailTemplateRenderer, verificationURL string) (*EmailIdentityService, error) {
 	if sender == nil {
 		return nil, errors.New("email sender is required")
@@ -66,7 +71,12 @@ func (s *EmailIdentityService) SendVerification(ctx context.Context, request dom
 	if err != nil {
 		return fmt.Errorf("render email verification template: %w", err)
 	}
-	if err := s.sender.Send(ctx, recipient, "Verify your email address", body); err != nil {
+	if err := s.sender.Send(ctx, EmailMessage{
+		To:              recipient,
+		Subject:         VerificationEmailSubject,
+		HTML:            body,
+		VerificationURL: verificationURL.String(),
+	}); err != nil {
 		return fmt.Errorf("send email verification message: %w", err)
 	}
 	return nil
@@ -82,7 +92,11 @@ func (s *EmailIdentityService) SendWelcome(ctx context.Context, request domain.W
 	if err != nil {
 		return fmt.Errorf("render welcome email template: %w", err)
 	}
-	if err := s.sender.Send(ctx, recipient, "Welcome to NexOps", body); err != nil {
+	if err := s.sender.Send(ctx, EmailMessage{
+		To:      recipient,
+		Subject: WelcomeEmailSubject,
+		HTML:    body,
+	}); err != nil {
 		return fmt.Errorf("send welcome email: %w", err)
 	}
 	return nil
@@ -105,7 +119,14 @@ func validateEmailAddress(address string) error {
 }
 
 type EmailSender interface {
-	Send(ctx context.Context, to, subject, html string) error
+	Send(ctx context.Context, message EmailMessage) error
+}
+
+type EmailMessage struct {
+	To              string
+	Subject         string
+	HTML            string
+	VerificationURL string
 }
 
 type EmailTemplateRenderer interface {

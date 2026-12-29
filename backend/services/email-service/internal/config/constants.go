@@ -28,7 +28,7 @@ const (
 const (
 	defaultAppEnvironment            = "development"
 	defaultAppPort                   = 8083
-	defaultEmailProvider             = "resend"
+	defaultEmailProvider             = "console"
 	defaultResendFromName            = "NexOps"
 	defaultKafkaBrokers              = "localhost:9092"
 	defaultKafkaConsumerGroup        = "email-service"
