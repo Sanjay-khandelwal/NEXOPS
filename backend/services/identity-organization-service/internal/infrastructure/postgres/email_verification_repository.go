@@ -34,10 +34,10 @@ func (r *EmailVerificationRepository) SaveEmailVerificationToken(ctx context.Con
 	return nil
 }
 
-func (r *EmailVerificationRepository) VerifyEmailVerificationToken(ctx context.Context, tokenHash string, verifiedAt time.Time) error {
+func (r *EmailVerificationRepository) VerifyEmailVerificationToken(ctx context.Context, tokenHash string, verifiedAt time.Time) (*domainuser.User, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin email verification: %w", err)
+		return nil, fmt.Errorf("begin email verification: %w", err)
 	}
 	defer tx.Rollback()
 
@@ -47,28 +47,31 @@ func (r *EmailVerificationRepository) VerifyEmailVerificationToken(ctx context.C
 		WHERE token_hash = $1 AND expires_at > $2
 		RETURNING user_id::text`
 	if err := tx.QueryRowContext(ctx, consumeQuery, tokenHash, verifiedAt).Scan(&userID); errors.Is(err, sql.ErrNoRows) {
-		return domainuser.ErrInvalidEmailVerificationToken
+		return nil, domainuser.ErrInvalidEmailVerificationToken
 	} else if err != nil {
-		return fmt.Errorf("consume email verification token: %w", err)
+		return nil, fmt.Errorf("consume email verification token: %w", err)
 	}
 
 	const verifyQuery = `
 		UPDATE tbl_users
 		SET email_verified = TRUE, updated_at = $2
-		WHERE id = $1::uuid`
-	result, err := tx.ExecContext(ctx, verifyQuery, userID, verifiedAt)
-	if err != nil {
-		return fmt.Errorf("mark user email verified: %w", err)
-	}
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("check verified user update: %w", err)
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("mark user email verified: expected one affected row, got %d", rowsAffected)
+		WHERE id = $1::uuid
+		RETURNING id::text, email, full_name, email_verified, created_at, updated_at`
+	user := &domainuser.User{}
+	if err := tx.QueryRowContext(ctx, verifyQuery, userID, verifiedAt).Scan(
+		&user.ID,
+		&user.Email,
+		&user.FullName,
+		&user.EmailVerified,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+	); errors.Is(err, sql.ErrNoRows) {
+		return nil, domainuser.ErrInvalidEmailVerificationToken
+	} else if err != nil {
+		return nil, fmt.Errorf("mark user email verified: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit email verification: %w", err)
+		return nil, fmt.Errorf("commit email verification: %w", err)
 	}
-	return nil
+	return user, nil
 }

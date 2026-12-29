@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -23,13 +24,14 @@ type AuthService interface {
 	VerifyEmail(ctx context.Context, token string) error
 }
 
-type EmailVerificationPublisher interface {
+type EmailEventPublisher interface {
 	PublishEmailVerification(ctx context.Context, message domainevent.EmailVerificationRequested) error
+	PublishWelcomeEmail(ctx context.Context, message domainevent.WelcomeEmailRequested) error
 }
 
 type EmailVerificationTokenStore interface {
 	SaveEmailVerificationToken(ctx context.Context, userID, tokenHash string, expiresAt time.Time) error
-	VerifyEmailVerificationToken(ctx context.Context, tokenHash string, verifiedAt time.Time) error
+	VerifyEmailVerificationToken(ctx context.Context, tokenHash string, verifiedAt time.Time) (*domainuser.User, error)
 }
 
 type EmailVerificationTokenService interface {
@@ -41,7 +43,7 @@ type authService struct {
 	users                         domainuser.Repository
 	passwords                     PasswordHasher
 	tokenService                  TokenService
-	emailVerificationPublisher    EmailVerificationPublisher
+	emailEventPublisher            EmailEventPublisher
 	emailVerificationTokenStore   EmailVerificationTokenStore
 	emailVerificationTokenService EmailVerificationTokenService
 }
@@ -50,7 +52,7 @@ func NewAuthService(
 	users domainuser.Repository,
 	passwords PasswordHasher,
 	tokenService TokenService,
-	emailVerificationPublisher EmailVerificationPublisher,
+	emailEventPublisher EmailEventPublisher,
 	emailVerificationTokenStore EmailVerificationTokenStore,
 	emailVerificationTokenService EmailVerificationTokenService,
 ) (AuthService, error) {
@@ -59,7 +61,7 @@ func NewAuthService(
 		users:                         users,
 		passwords:                     passwords,
 		tokenService:                  tokenService,
-		emailVerificationPublisher:    emailVerificationPublisher,
+		emailEventPublisher:            emailEventPublisher,
 		emailVerificationTokenStore:   emailVerificationTokenStore,
 		emailVerificationTokenService: emailVerificationTokenService,
 	}, nil
@@ -101,14 +103,14 @@ func (s *authService) Register(ctx context.Context, email, fullName, password st
 	if err := s.emailVerificationTokenStore.SaveEmailVerificationToken(ctx, user.ID, verificationTokenHash, verificationExpiresAt); err != nil {
 		return nil, fmt.Errorf("save email verification token: %w", err)
 	}
-	if err := s.emailVerificationPublisher.PublishEmailVerification(ctx, domainevent.EmailVerificationRequested{
+	if err := s.emailEventPublisher.PublishEmailVerification(ctx, domainevent.EmailVerificationRequested{
 		UserID:            user.ID,
 		Email:             user.Email,
 		FullName:          user.FullName,
 		VerificationToken: verificationToken,
 		ExpiresAt:         verificationExpiresAt,
 	}); err != nil {
-		fmt.Println("publish email verification request: %w", err)
+		log.Printf("publish email verification request: %v", err)
 	}
 
 	return withoutPasswordHash(user), nil
@@ -156,12 +158,24 @@ func (s *authService) VerifyEmail(ctx context.Context, token string) error {
 		return domainuser.ErrInvalidEmailVerificationToken
 	}
 
-	if err := s.emailVerificationTokenStore.VerifyEmailVerificationToken(
+	user, err := s.emailVerificationTokenStore.VerifyEmailVerificationToken(
 		ctx,
 		s.emailVerificationTokenService.Hash(token),
 		time.Now().UTC(),
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("verify email token: %w", err)
+	}
+	if user == nil {
+		return errors.New("verify email token: token store returned no user")
+	}
+	if err := s.emailEventPublisher.PublishWelcomeEmail(ctx, domainevent.WelcomeEmailRequested{
+		UserID:     user.ID,
+		Email:      user.Email,
+		FullName:   user.FullName,
+		VerifiedAt: user.UpdatedAt,
+	}); err != nil {
+		return fmt.Errorf("publish welcome email request: %w", err)
 	}
 	return nil
 }

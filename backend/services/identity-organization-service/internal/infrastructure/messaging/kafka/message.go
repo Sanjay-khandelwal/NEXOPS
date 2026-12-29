@@ -9,3 +9,7 @@ import (
 func (p *Producer) PublishEmailVerification(ctx context.Context, message domainevent.EmailVerificationRequested) error {
 	return p.Publish(ctx, TopicEmailVerificationRequested, message.UserID, message)
 }
+
+func (p *Producer) PublishWelcomeEmail(ctx context.Context, message domainevent.WelcomeEmailRequested) error {
+	return p.Publish(ctx, TopicWelcomeEmailRequested, message.UserID, message)
+}
