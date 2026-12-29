@@ -1,5 +1,0 @@
-services:
-  email-service:
-    build:
-      context: ..
-      dockerfile: Dockerfile

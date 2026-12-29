@@ -1,1 +1,0 @@
--- Define the email delivery schema here.
