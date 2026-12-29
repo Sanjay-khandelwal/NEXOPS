@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"fmt"
 	"log"
 
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/email-service/internal/config"
@@ -14,15 +15,12 @@ import (
 
 func NewApp(cfg *config.Config, server *gin.Engine) {
 
-	
-
 	_, err := posgress.Connect(context.Background(), cfg.Postgres)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-
-	//email service 
+	//email service
 
 	email.NewResendProvider(&cfg.Email)
 
@@ -31,13 +29,12 @@ func NewApp(cfg *config.Config, server *gin.Engine) {
 		consumer.Start(context.Background())
 	}()
 
-
 	defer func() {
 		consumer.Close()
 	}()
 
 	// run server
-	err = server.Run(":" + cfg.Server.Environment)
+	err = server.Run(fmt.Sprintf(":%d", cfg.Server.Port))
 	if err != nil {
 		log.Fatal(err)
 	}

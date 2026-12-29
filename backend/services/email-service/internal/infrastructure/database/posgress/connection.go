@@ -9,6 +9,7 @@ import (
 
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/email-service/internal/config"
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/email-service/internal/platform"
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
 )
 
