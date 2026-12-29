@@ -12,7 +12,7 @@ type RegisterRequest struct {
 
 type LoginRequest struct {
 	Email    string `json:"email" validate:"required,email,max=255"`
-	Password string `json:"password" validate:"required"`
+	Password string `json:"password" validate:"required,max=72"`
 }
 
 type RefreshTokenRequest struct {

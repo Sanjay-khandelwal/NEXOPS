@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { Alert } from '../../../components/ui/Alert'
 import { Button } from '../../../components/ui/Button'
 import { PasswordField } from '../../../components/ui/PasswordField'
@@ -76,6 +77,12 @@ export function RegisterForm() {
             hours.
           </p>
         </div>
+        <Link
+          className="inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-800 transition hover:bg-slate-50"
+          to="/login"
+        >
+          Continue to sign in after verification
+        </Link>
         <Button
           onClick={() => {
             setForm(initialForm)
@@ -165,7 +172,7 @@ export function RegisterForm() {
         </Button>
       </div>
       <p className="text-center text-xs leading-5 text-slate-500">
-        Your password is encrypted before it is stored. We never include it in
+        Your password is hashed before it is stored. We never include it in
         the verification email request.
       </p>
     </form>

@@ -61,8 +61,8 @@ export function VerifyEmailPage() {
         )}
         {visibleStatus === 'success' && (
           <Alert tone="success">
-            Your email address has been verified. You can continue to
-            registration.
+            Your email address is verified and your default organization is
+            ready. Sign in to continue.
           </Alert>
         )}
         {visibleStatus === 'error' && (
@@ -76,9 +76,9 @@ export function VerifyEmailPage() {
         {visibleStatus !== 'loading' && (
           <Link
             className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600"
-            to="/register"
+            to={visibleStatus === 'success' ? '/login' : '/register'}
           >
-            Go to registration
+            {visibleStatus === 'success' ? 'Continue to sign in' : 'Go to registration'}
           </Link>
         )}
       </div>
