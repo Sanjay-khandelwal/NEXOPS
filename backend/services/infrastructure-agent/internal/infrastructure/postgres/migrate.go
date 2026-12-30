@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-//go:embed migrations/001_agent_registry.sql
+//go:embed migrations/*.sql
 var migrationFiles embed.FS
 
 func Migrate(ctx context.Context, db *sql.DB) error {
@@ -26,25 +26,34 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("create agent migration table: %w", err)
 	}
 
-	var applied bool
-	if err := tx.QueryRowContext(ctx, `
-		SELECT EXISTS (SELECT 1 FROM agent_schema_migrations WHERE version = 1)
-	`).Scan(&applied); err != nil {
-		return fmt.Errorf("check agent migration version: %w", err)
+	migrations := []string{
+		"migrations/001_agent_registry.sql",
+		"migrations/002_agent_container_inventory.sql",
 	}
-	if applied {
-		return tx.Commit()
-	}
+	for index, name := range migrations {
+		version := index + 1
+		var applied bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM agent_schema_migrations WHERE version = $1)
+		`, version).Scan(&applied); err != nil {
+			return fmt.Errorf("check agent migration version %d: %w", version, err)
+		}
+		if applied {
+			continue
+		}
 
-	schema, err := migrationFiles.ReadFile("migrations/001_agent_registry.sql")
-	if err != nil {
-		return fmt.Errorf("read agent schema migration: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, string(schema)); err != nil {
-		return fmt.Errorf("apply agent schema migration: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_schema_migrations (version) VALUES (1)`); err != nil {
-		return fmt.Errorf("record agent schema migration: %w", err)
+		schema, err := migrationFiles.ReadFile(name)
+		if err != nil {
+			return fmt.Errorf("read agent migration %q: %w", name, err)
+		}
+		if _, err := tx.ExecContext(ctx, string(schema)); err != nil {
+			return fmt.Errorf("apply agent migration %q: %w", name, err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO agent_schema_migrations (version) VALUES ($1)
+		`, version); err != nil {
+			return fmt.Errorf("record agent migration %d: %w", version, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit agent schema migration: %w", err)

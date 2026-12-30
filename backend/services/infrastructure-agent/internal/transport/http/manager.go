@@ -17,7 +17,12 @@ type AgentService interface {
 	CreateEnrollment(ctx context.Context, ownerUserID, organizationID, name string) (string, time.Time, error)
 	ReplaceEnrollment(ctx context.Context, ownerUserID, organizationID, name, previousToken string) (string, time.Time, error)
 	Enroll(ctx context.Context, token, runtime, version string) (domain.Agent, string, error)
-	Heartbeat(ctx context.Context, credential, version, runtimeStatus string) error
+	Heartbeat(
+		ctx context.Context,
+		credential, version, runtimeStatus string,
+		containers *[]domain.Container,
+	) error
+	SubscribeInventory(organizationID string) (<-chan struct{}, func())
 	List(ctx context.Context, organizationID string) ([]domain.Agent, error)
 	Revoke(ctx context.Context, organizationID, agentID string) (bool, error)
 }
@@ -48,6 +53,7 @@ func NewManagerRouter(service AgentService, identity UserIdentityResolver) *gin.
 	router.POST("/api/v1/agents/enrollment-tokens", handler.requireUser(), handler.createEnrollment)
 	router.POST("/api/v1/agents/enrollment-tokens/reset", handler.requireUser(), handler.resetEnrollment)
 	router.GET("/api/v1/agents", handler.requireUser(), handler.listAgents)
+	router.GET("/api/v1/agents/events", handler.requireUser(), handler.streamInventory)
 	router.DELETE("/api/v1/agents/:id", handler.requireUser(), handler.revokeAgent)
 	router.POST("/api/v1/agents/enroll", handler.enrollAgent)
 	router.POST("/api/v1/agents/heartbeat", handler.heartbeat)
@@ -174,16 +180,34 @@ func (h *ManagerHandler) enrollAgent(c *gin.Context) {
 }
 
 func (h *ManagerHandler) heartbeat(c *gin.Context) {
+	var request struct {
+		Containers *[]domain.Container `json:"containers"`
+	}
+	if c.Request.ContentLength != 0 {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20)
+		if err := c.ShouldBindJSON(&request); err != nil {
+			var maxBytesError *http.MaxBytesError
+			if errors.As(err, &maxBytesError) {
+				c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "heartbeat payload is too large"})
+				return
+			}
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid heartbeat payload"})
+			return
+		}
+	}
 	err := h.service.Heartbeat(
 		c.Request.Context(),
 		bearerToken(c.GetHeader("Authorization")),
 		c.GetHeader("X-Agent-Version"),
 		c.GetHeader("X-Agent-Runtime-Status"),
+		request.Containers,
 	)
 	switch {
 	case errors.Is(err, domain.ErrAgentCredentialRejected):
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or revoked agent credential"})
 	case errors.Is(err, application.ErrInvalidAgentVersion), errors.Is(err, application.ErrInvalidAgentRuntimeStatus):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, application.ErrInvalidContainerInventory):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	case err != nil:
 		_ = c.Error(err)
@@ -211,6 +235,47 @@ func (h *ManagerHandler) listAgents(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, agents)
+}
+
+func (h *ManagerHandler) streamInventory(c *gin.Context) {
+	identity := userIdentity(c)
+	organizationID := c.Query("organization_id")
+	if organizationID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": application.ErrInvalidOrganizationID.Error()})
+		return
+	}
+	if !hasOrganization(identity, organizationID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "organization access denied"})
+		return
+	}
+
+	updates, unsubscribe := h.service.SubscribeInventory(organizationID)
+	defer unsubscribe()
+
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Cache-Control", "no-cache")
+	c.Header("Connection", "keep-alive")
+	c.Header("X-Accel-Buffering", "no")
+	c.SSEvent("ready", gin.H{})
+	c.SSEvent("container-inventory", gin.H{"organization_id": organizationID})
+	c.Writer.Flush()
+
+	keepalive := time.NewTicker(20 * time.Second)
+	defer keepalive.Stop()
+	for {
+		select {
+		case <-c.Request.Context().Done():
+			return
+		case <-keepalive.C:
+			if _, err := c.Writer.Write([]byte(": keep-alive\n\n")); err != nil {
+				return
+			}
+			c.Writer.Flush()
+		case <-updates:
+			c.SSEvent("container-inventory", gin.H{"organization_id": organizationID})
+			c.Writer.Flush()
+		}
+	}
 }
 
 func (h *ManagerHandler) revokeAgent(c *gin.Context) {

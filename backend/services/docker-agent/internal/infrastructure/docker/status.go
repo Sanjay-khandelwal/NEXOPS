@@ -11,6 +11,7 @@ import (
 
 type ContainerStats struct {
 	CPUPercent  float64 `json:"cpu_percent"`
+	CPUCount    int     `json:"cpu_count"`
 	MemoryUsage uint64  `json:"memory_usage"`
 	MemoryLimit uint64  `json:"memory_limit"`
 	NetworkRx   uint64  `json:"network_rx"`
@@ -34,6 +35,10 @@ func (c *Client) ContainerStats(ctx context.Context, id string) (ContainerStats,
 	out := ContainerStats{
 		MemoryUsage: s.MemoryStats.Usage,
 		MemoryLimit: s.MemoryStats.Limit,
+		CPUCount:    int(s.CPUStats.OnlineCPUs),
+	}
+	if out.CPUCount == 0 {
+		out.CPUCount = len(s.CPUStats.CPUUsage.PercpuUsage)
 	}
 
 	// Remove file cache, as "docker stats" does.
@@ -48,7 +53,7 @@ func (c *Client) ContainerStats(ctx context.Context, id string) (ContainerStats,
 	cpu := float64(s.CPUStats.CPUUsage.TotalUsage) - float64(s.PreCPUStats.CPUUsage.TotalUsage)
 	system := float64(s.CPUStats.SystemUsage) - float64(s.PreCPUStats.SystemUsage)
 	if cpu > 0 && system > 0 {
-		out.CPUPercent = cpu / system * float64(s.CPUStats.OnlineCPUs) * 100
+		out.CPUPercent = cpu / system * float64(out.CPUCount) * 100
 	}
 
 	for _, n := range s.Networks {

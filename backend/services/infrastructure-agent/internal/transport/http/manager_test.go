@@ -26,13 +26,16 @@ func (s identityResolverStub) Resolve(_ context.Context, token string) (domain.U
 }
 
 type agentServiceStub struct {
-	createCalled  bool
-	resetCalled   bool
-	resetOwnerID  string
-	resetOrgID    string
-	resetName     string
-	resetOldToken string
-	listOrgID     string
+	createCalled        bool
+	resetCalled         bool
+	resetOwnerID        string
+	resetOrgID          string
+	resetName           string
+	resetOldToken       string
+	listOrgID           string
+	heartbeatSeen       bool
+	heartbeatContainers *[]domain.Container
+	subscribedOrgID     string
 }
 
 func (*agentServiceStub) Ping(context.Context) error {
@@ -60,8 +63,19 @@ func (*agentServiceStub) Enroll(context.Context, string, string, string) (domain
 	return domain.Agent{}, "", nil
 }
 
-func (*agentServiceStub) Heartbeat(context.Context, string, string, string) error {
+func (s *agentServiceStub) Heartbeat(
+	_ context.Context,
+	_, _, _ string,
+	containers *[]domain.Container,
+) error {
+	s.heartbeatSeen = true
+	s.heartbeatContainers = containers
 	return nil
+}
+
+func (s *agentServiceStub) SubscribeInventory(organizationID string) (<-chan struct{}, func()) {
+	s.subscribedOrgID = organizationID
+	return make(chan struct{}), func() {}
 }
 
 func (s *agentServiceStub) List(_ context.Context, organizationID string) ([]domain.Agent, error) {
@@ -123,6 +137,61 @@ func TestManagerResetsEnrollmentForAuthorizedOrganization(t *testing.T) {
 	}
 	if !strings.Contains(recorder.Body.String(), `"enrollment_token":"replacement-token"`) {
 		t.Fatalf("response does not contain replacement token: %s", recorder.Body.String())
+	}
+}
+
+func TestManagerAcceptsHeartbeatContainerInventory(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service := &agentServiceStub{}
+	router := NewManagerRouter(service, identityResolverStub{})
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/agents/heartbeat", strings.NewReader(
+		`{"containers":[{"id":"container-1","name":"web","image":"nginx:latest","state":"running","status":"Up 3 minutes"}]}`,
+	))
+	request.Header.Set("Authorization", "Bearer agent-credential")
+	request.Header.Set("X-Agent-Version", "v1")
+	request.Header.Set("X-Agent-Runtime-Status", "connected")
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusNoContent, recorder.Body.String())
+	}
+	if !service.heartbeatSeen ||
+		service.heartbeatContainers == nil ||
+		len(*service.heartbeatContainers) != 1 ||
+		(*service.heartbeatContainers)[0].Name != "web" {
+		t.Fatalf("heartbeat containers = %+v", service.heartbeatContainers)
+	}
+}
+
+func TestManagerStreamsInventoryForAuthorizedOrganization(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service := &agentServiceStub{}
+	router := NewManagerRouter(service, identityResolverStub{
+		identity: domain.UserIdentity{UserID: "user-1", OrganizationIDs: []string{"org-1"}},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/api/v1/agents/events?organization_id=org-1",
+		nil,
+	).WithContext(ctx)
+	request.Header.Set("Authorization", "Bearer access-token")
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+	if !strings.HasPrefix(recorder.Header().Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("content type = %q, want text/event-stream", recorder.Header().Get("Content-Type"))
+	}
+	if service.subscribedOrgID != "org-1" || !strings.Contains(recorder.Body.String(), "event:container-inventory") {
+		t.Fatalf("stream subscription/event = %q, %q", service.subscribedOrgID, recorder.Body.String())
 	}
 }
 

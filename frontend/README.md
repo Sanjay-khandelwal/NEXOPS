@@ -54,7 +54,11 @@ Connector and provides a single Linux install command that securely prompts for
 the token, saves it, and starts the Docker agent. An unused token can be reset
 from the install step; resetting invalidates the previous token. The Docker
 agent redeems the token, persists its credential, and sends runtime health
-heartbeats. Docker image publishing is still a manual release step.
+heartbeats. The workspace shows per-container CPU, memory, ports, last-start
+time, restart count, and cumulative network usage. Docker lifecycle changes
+arrive through the live event stream; resource metrics are sampled every 15
+seconds. Environment variables, logs, and container contents are not collected.
+Docker image publishing is still a manual release step.
 
 The browser session keeps the access and rotating refresh tokens in
 `sessionStorage`. On reload, the auth provider rotates the refresh token before

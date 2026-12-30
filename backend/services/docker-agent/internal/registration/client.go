@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/domain"
 )
 
 const (
@@ -64,14 +66,33 @@ func (c *Client) Enroll(ctx context.Context, token, version string) (Credentials
 	return Credentials{AgentID: response.Agent.ID, Credential: response.Credential}, nil
 }
 
-func (c *Client) Heartbeat(ctx context.Context, credentials Credentials, version, runtimeStatus string) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+heartbeatPath, nil)
+func (c *Client) Heartbeat(
+	ctx context.Context,
+	credentials Credentials,
+	version, runtimeStatus string,
+	containers *[]domain.Container,
+) error {
+	var body io.Reader
+	if containers != nil {
+		payload := struct {
+			Containers []domain.Container `json:"containers"`
+		}{Containers: *containers}
+		encoded, err := json.Marshal(payload)
+		if err != nil {
+			return fmt.Errorf("encode agent container inventory: %w", err)
+		}
+		body = bytes.NewReader(encoded)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+heartbeatPath, body)
 	if err != nil {
 		return fmt.Errorf("create agent heartbeat request: %w", err)
 	}
 	request.Header.Set("Authorization", "Bearer "+credentials.Credential)
 	request.Header.Set("X-Agent-Version", version)
 	request.Header.Set("X-Agent-Runtime-Status", runtimeStatus)
+	if containers != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {

@@ -11,11 +11,12 @@ import (
 )
 
 type agentRepositoryStub struct {
-	enrollmentHash []byte
-	credentialHash []byte
-	ownerUserID    string
-	organizationID string
-	agent          domain.Agent
+	enrollmentHash      []byte
+	credentialHash      []byte
+	ownerUserID         string
+	organizationID      string
+	agent               domain.Agent
+	heartbeatContainers []domain.Container
 }
 
 func (r *agentRepositoryStub) CreateEnrollment(
@@ -62,8 +63,17 @@ func (r *agentRepositoryStub) RedeemEnrollment(
 	return r.agent, nil
 }
 
-func (r *agentRepositoryStub) RecordHeartbeat(context.Context, []byte, string, string, time.Time) error {
-	return nil
+func (r *agentRepositoryStub) RecordHeartbeatWithInventory(
+	_ context.Context,
+	_ []byte,
+	_, _ string,
+	containers *[]domain.Container,
+	_ time.Time,
+) (string, error) {
+	if containers != nil {
+		r.heartbeatContainers = append([]domain.Container(nil), (*containers)...)
+	}
+	return r.organizationID, nil
 }
 
 func (r *agentRepositoryStub) ListAgents(context.Context, string) ([]domain.Agent, error) {
@@ -163,9 +173,74 @@ func TestCreateEnrollmentRequiresOrganization(t *testing.T) {
 
 func TestHeartbeatRequiresKnownRuntimeStatus(t *testing.T) {
 	service := NewAgentService(&agentRepositoryStub{}, time.Minute, time.Minute)
-	err := service.Heartbeat(context.Background(), "credential", "v1", "unknown")
+	err := service.Heartbeat(context.Background(), "credential", "v1", "unknown", nil)
 	if !errors.Is(err, ErrInvalidAgentRuntimeStatus) {
 		t.Fatalf("error = %v, want ErrInvalidAgentRuntimeStatus", err)
+	}
+}
+
+func TestHeartbeatStoresContainerInventory(t *testing.T) {
+	repository := &agentRepositoryStub{organizationID: "org-1"}
+	service := NewAgentService(repository, time.Minute, time.Minute)
+	updates, unsubscribe := service.SubscribeInventory("org-1")
+	defer unsubscribe()
+	containers := []domain.Container{{
+		ID:               "container-1",
+		Name:             "web",
+		Image:            "nginx:latest",
+		State:            "running",
+		Status:           "Up 3 minutes",
+		Ports:            []domain.ContainerPort{{PrivatePort: 80, PublicPort: 8080, Protocol: "tcp"}},
+		StartedAt:        "2026-01-01T00:00:00Z",
+		MetricsAvailable: true,
+		CPUPercent:       2.5,
+		CPUCount:         8,
+		MemoryUsage:      1024,
+		MemoryLimit:      4096,
+		NetworkRx:        512,
+		NetworkTx:        256,
+	}}
+	restartCount := 2
+	containers[0].RestartCount = &restartCount
+
+	if err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers); err != nil {
+		t.Fatal(err)
+	}
+	if len(repository.heartbeatContainers) != 1 || repository.heartbeatContainers[0].Name != "web" {
+		t.Fatalf("stored containers = %+v", repository.heartbeatContainers)
+	}
+	stored := repository.heartbeatContainers[0]
+	if stored.CPUPercent != 2.5 || stored.MemoryUsage != 1024 || len(stored.Ports) != 1 ||
+		stored.Ports[0].PublicPort != 8080 || stored.RestartCount == nil || *stored.RestartCount != 2 {
+		t.Fatalf("stored monitoring data = %+v", stored)
+	}
+	select {
+	case <-updates:
+	case <-time.After(time.Second):
+		t.Fatal("inventory update was not published to organization subscribers")
+	}
+}
+
+func TestHeartbeatRejectsInvalidContainerPort(t *testing.T) {
+	service := NewAgentService(&agentRepositoryStub{}, time.Minute, time.Minute)
+	containers := []domain.Container{{
+		ID:    "container-1",
+		Ports: []domain.ContainerPort{{PrivatePort: 80, Protocol: "invalid"}},
+	}}
+
+	err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers)
+	if !errors.Is(err, ErrInvalidContainerInventory) {
+		t.Fatalf("error = %v, want ErrInvalidContainerInventory", err)
+	}
+}
+
+func TestHeartbeatRejectsOversizedContainerInventory(t *testing.T) {
+	service := NewAgentService(&agentRepositoryStub{}, time.Minute, time.Minute)
+	containers := make([]domain.Container, maxReportedContainers+1)
+
+	err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers)
+	if !errors.Is(err, ErrInvalidContainerInventory) {
+		t.Fatalf("error = %v, want ErrInvalidContainerInventory", err)
 	}
 }
 

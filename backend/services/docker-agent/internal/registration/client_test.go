@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+
+	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/domain"
 )
 
 func TestLoadOrEnrollPersistsAndReusesCredentials(t *testing.T) {
@@ -92,6 +94,17 @@ func TestHeartbeatSendsCredentialAndRuntimeHealth(t *testing.T) {
 		if r.Header.Get("X-Agent-Version") != "v1" || r.Header.Get("X-Agent-Runtime-Status") != "unreachable" {
 			t.Fatalf("heartbeat headers = %#v", r.Header)
 		}
+		var payload struct {
+			Containers []domain.Container `json:"containers"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if len(payload.Containers) != 1 ||
+			payload.Containers[0].ID != "container-1" ||
+			payload.Containers[0].Name != "web" {
+			t.Fatalf("heartbeat inventory = %+v", payload.Containers)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
@@ -100,11 +113,13 @@ func TestHeartbeatSendsCredentialAndRuntimeHealth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	containers := []domain.Container{{ID: "container-1", Name: "web", Image: "nginx:latest", State: "running", Status: "Up 3 minutes"}}
 	if err := manager.Heartbeat(
 		context.Background(),
 		Credentials{AgentID: "agent-1", Credential: "agent-secret"},
 		"v1",
 		"unreachable",
+		&containers,
 	); err != nil {
 		t.Fatal(err)
 	}

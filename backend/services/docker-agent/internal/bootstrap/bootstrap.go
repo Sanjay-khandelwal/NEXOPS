@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -50,6 +51,7 @@ func Run(version string) (runErr error) {
 	if manager != nil {
 		slog.Info("Docker agent enrolled with manager", "agent_id", credentials.AgentID)
 		go reportHeartbeats(ctx, docker, manager, *credentials, version, cfg.HeartbeatInterval)
+		go reportContainerEvents(ctx, docker, manager, *credentials, version)
 	}
 
 	handler := httptransport.NewRouter(docker, application.NewContainerService(docker))
@@ -102,7 +104,7 @@ func reportHeartbeats(
 		cancelPing()
 
 		heartbeatCtx, cancelHeartbeat := context.WithTimeout(ctx, 5*time.Second)
-		if err := manager.Heartbeat(heartbeatCtx, credentials, version, runtimeStatus); err != nil {
+		if err := manager.Heartbeat(heartbeatCtx, credentials, version, runtimeStatus, nil); err != nil {
 			slog.Warn("send agent heartbeat", "error", err)
 		}
 		cancelHeartbeat()
@@ -111,6 +113,70 @@ func reportHeartbeats(
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		}
+	}
+}
+
+func reportContainerEvents(
+	ctx context.Context,
+	docker *dockerclient.Client,
+	manager *registration.Client,
+	credentials registration.Credentials,
+	version string,
+) {
+	var inventoryMu sync.Mutex
+	reportInventory := func() {
+		inventoryMu.Lock()
+		defer inventoryMu.Unlock()
+
+		inventoryCtx, cancelInventory := context.WithTimeout(ctx, 10*time.Second)
+		defer cancelInventory()
+
+		containers, err := docker.DiscoverContainers(inventoryCtx, true)
+		if err != nil {
+			slog.Warn("discover Docker container inventory", "error", err)
+			return
+		}
+		if err := manager.Heartbeat(
+			inventoryCtx,
+			credentials,
+			version,
+			"connected",
+			&containers,
+		); err != nil {
+			slog.Warn("report Docker container inventory", "error", err)
+		}
+	}
+
+	go func() {
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				reportInventory()
+			}
+		}
+	}()
+
+	for {
+		reportInventory()
+		err := docker.WatchEvents(ctx, func(_, _, _ string) {
+			reportInventory()
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		slog.Warn("Docker event stream ended; reconnecting", "error", err)
+
+		timer := time.NewTimer(5 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
 		}
 	}
 }

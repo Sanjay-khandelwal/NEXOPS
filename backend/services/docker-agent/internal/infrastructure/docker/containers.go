@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/domain"
@@ -21,13 +22,51 @@ func (c *Client) DiscoverContainers(ctx context.Context, all bool) ([]domain.Con
 		if len(item.Names) > 0 {
 			name = strings.TrimPrefix(item.Names[0], "/")
 		}
-		containers = append(containers, domain.Container{
+		ports := make([]domain.ContainerPort, 0, len(item.Ports))
+		for _, port := range item.Ports {
+			mappedPort := domain.ContainerPort{
+				PrivatePort: port.PrivatePort,
+				PublicPort:  port.PublicPort,
+				Protocol:    port.Type,
+			}
+			if port.IP.IsValid() {
+				mappedPort.IP = port.IP.String()
+			}
+			ports = append(ports, mappedPort)
+		}
+		entry := domain.Container{
 			ID:     item.ID,
 			Name:   name,
 			Image:  item.Image,
 			State:  string(item.State),
 			Status: item.Status,
-		})
+			Ports:  ports,
+		}
+
+		details, err := c.InspectContainer(ctx, item.ID)
+		if err != nil {
+			slog.Warn("inspect Docker container for monitoring metadata", "container_id", item.ID, "error", err)
+		} else {
+			entry.StartedAt = details.StartedAt
+			restartCount := details.RestartCount
+			entry.RestartCount = &restartCount
+		}
+
+		if entry.State == "running" {
+			stats, err := c.ContainerStats(ctx, item.ID)
+			if err != nil {
+				slog.Warn("collect Docker container resource metrics", "container_id", item.ID, "error", err)
+			} else {
+				entry.MetricsAvailable = true
+				entry.CPUPercent = stats.CPUPercent
+				entry.CPUCount = stats.CPUCount
+				entry.MemoryUsage = stats.MemoryUsage
+				entry.MemoryLimit = stats.MemoryLimit
+				entry.NetworkRx = stats.NetworkRx
+				entry.NetworkTx = stats.NetworkTx
+			}
+		}
+		containers = append(containers, entry)
 	}
 	return containers, nil
 }

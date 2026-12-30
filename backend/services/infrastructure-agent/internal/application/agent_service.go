@@ -7,7 +7,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/infrastructure-agent/internal/domain"
@@ -18,7 +20,13 @@ type AgentRepository interface {
 	CreateEnrollment(ctx context.Context, ownerUserID, organizationID, name string, tokenHash []byte, expiresAt time.Time) error
 	ReplaceEnrollment(ctx context.Context, ownerUserID, organizationID, name string, previousTokenHash, tokenHash []byte, expiresAt time.Time) error
 	RedeemEnrollment(ctx context.Context, tokenHash, credentialHash []byte, runtime, version string, now time.Time) (domain.Agent, error)
-	RecordHeartbeat(ctx context.Context, credentialHash []byte, version, runtimeStatus string, now time.Time) error
+	RecordHeartbeatWithInventory(
+		ctx context.Context,
+		credentialHash []byte,
+		version, runtimeStatus string,
+		containers *[]domain.Container,
+		now time.Time,
+	) (string, error)
 	ListAgents(ctx context.Context, ownerUserID string) ([]domain.Agent, error)
 	RevokeAgent(ctx context.Context, ownerUserID, agentID string, now time.Time) (bool, error)
 }
@@ -29,12 +37,17 @@ var (
 	ErrInvalidAgentRuntime       = errors.New("agent runtime is unsupported")
 	ErrInvalidAgentRuntimeStatus = errors.New("agent runtime status is unsupported")
 	ErrInvalidAgentVersion       = errors.New("agent version must be at most 128 characters")
+	ErrInvalidContainerInventory = errors.New("container inventory is invalid or too large")
 )
+
+const maxReportedContainers = 1000
 
 type AgentService struct {
 	repository       AgentRepository
 	enrollmentTTL    time.Duration
 	heartbeatTimeout time.Duration
+	subscriberMu     sync.Mutex
+	subscribers      map[string]map[chan struct{}]struct{}
 }
 
 func NewAgentService(repository AgentRepository, enrollmentTTL, heartbeatTimeout time.Duration) *AgentService {
@@ -42,6 +55,7 @@ func NewAgentService(repository AgentRepository, enrollmentTTL, heartbeatTimeout
 		repository:       repository,
 		enrollmentTTL:    enrollmentTTL,
 		heartbeatTimeout: heartbeatTimeout,
+		subscribers:      make(map[string]map[chan struct{}]struct{}),
 	}
 }
 
@@ -136,7 +150,11 @@ func (s *AgentService) Enroll(ctx context.Context, token, runtime, version strin
 	return agent, credential, nil
 }
 
-func (s *AgentService) Heartbeat(ctx context.Context, credential, version, runtimeStatus string) error {
+func (s *AgentService) Heartbeat(
+	ctx context.Context,
+	credential, version, runtimeStatus string,
+	containers *[]domain.Container,
+) error {
 	credential = strings.TrimSpace(credential)
 	version = strings.TrimSpace(version)
 	runtimeStatus = strings.TrimSpace(runtimeStatus)
@@ -149,8 +167,89 @@ func (s *AgentService) Heartbeat(ctx context.Context, credential, version, runti
 	if runtimeStatus != "connected" && runtimeStatus != "unreachable" {
 		return ErrInvalidAgentRuntimeStatus
 	}
-	if err := s.repository.RecordHeartbeat(ctx, tokenHash(credential), version, runtimeStatus, time.Now().UTC()); err != nil {
+	if containers != nil {
+		if err := validateContainerInventory(*containers); err != nil {
+			return err
+		}
+	}
+	organizationID, err := s.repository.RecordHeartbeatWithInventory(
+		ctx,
+		tokenHash(credential),
+		version,
+		runtimeStatus,
+		containers,
+		time.Now().UTC(),
+	)
+	if err != nil {
 		return err
+	}
+	s.notifyInventorySubscribers(organizationID)
+	return nil
+}
+
+func (s *AgentService) SubscribeInventory(organizationID string) (<-chan struct{}, func()) {
+	updates := make(chan struct{}, 1)
+	s.subscriberMu.Lock()
+	if s.subscribers[organizationID] == nil {
+		s.subscribers[organizationID] = make(map[chan struct{}]struct{})
+	}
+	s.subscribers[organizationID][updates] = struct{}{}
+	s.subscriberMu.Unlock()
+
+	var once sync.Once
+	unsubscribe := func() {
+		once.Do(func() {
+			s.subscriberMu.Lock()
+			delete(s.subscribers[organizationID], updates)
+			if len(s.subscribers[organizationID]) == 0 {
+				delete(s.subscribers, organizationID)
+			}
+			close(updates)
+			s.subscriberMu.Unlock()
+		})
+	}
+	return updates, unsubscribe
+}
+
+func (s *AgentService) notifyInventorySubscribers(organizationID string) {
+	s.subscriberMu.Lock()
+	defer s.subscriberMu.Unlock()
+	for updates := range s.subscribers[organizationID] {
+		select {
+		case updates <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func validateContainerInventory(containers []domain.Container) error {
+	if len(containers) > maxReportedContainers {
+		return ErrInvalidContainerInventory
+	}
+	for _, container := range containers {
+		if strings.TrimSpace(container.ID) == "" ||
+			len(container.ID) > 256 ||
+			len(container.Name) > 512 ||
+			len(container.Image) > 1024 ||
+			len(container.State) > 128 ||
+			len(container.Status) > 512 ||
+			container.CPUCount < 0 ||
+			container.CPUPercent < 0 ||
+			math.IsNaN(container.CPUPercent) ||
+			math.IsInf(container.CPUPercent, 0) ||
+			len(container.Ports) > 128 {
+			return ErrInvalidContainerInventory
+		}
+		if container.RestartCount != nil && *container.RestartCount < 0 {
+			return ErrInvalidContainerInventory
+		}
+		for _, port := range container.Ports {
+			if len(port.IP) > 128 || len(port.Protocol) > 8 ||
+				port.PrivatePort == 0 ||
+				(port.Protocol != "tcp" && port.Protocol != "udp" && port.Protocol != "sctp") {
+				return ErrInvalidContainerInventory
+			}
+		}
 	}
 	return nil
 }

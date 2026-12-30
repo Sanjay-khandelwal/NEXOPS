@@ -13,6 +13,33 @@ export interface ManagedAgent {
   status: 'pending' | 'online' | 'offline' | 'revoked' | string
   last_seen_at?: string
   created_at: string
+  containers?: ManagedContainer[]
+  container_inventory_at?: string
+}
+
+export interface ManagedContainer {
+  id: string
+  name: string
+  image: string
+  state: string
+  status: string
+  ports?: ManagedContainerPort[] | null
+  started_at?: string
+  restart_count?: number
+  metrics_available?: boolean
+  cpu_percent?: number
+  cpu_count?: number
+  memory_usage?: number
+  memory_limit?: number
+  network_rx?: number
+  network_tx?: number
+}
+
+export interface ManagedContainerPort {
+  ip?: string
+  private_port: number
+  public_port?: number
+  protocol: string
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -29,8 +56,53 @@ function isManagedAgent(value: unknown): value is ManagedAgent {
     typeof value.runtime_status === 'string' &&
     typeof value.version === 'string' &&
     typeof value.status === 'string' &&
-    typeof value.created_at === 'string'
+    typeof value.created_at === 'string' &&
+    (value.containers === undefined ||
+      (Array.isArray(value.containers) && value.containers.every(isManagedContainer))) &&
+    (value.container_inventory_at === undefined ||
+      typeof value.container_inventory_at === 'string')
   )
+}
+
+function isManagedContainer(value: unknown): value is ManagedContainer {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.image === 'string' &&
+    typeof value.state === 'string' &&
+    typeof value.status === 'string' &&
+    (value.ports === undefined ||
+      value.ports === null ||
+      (Array.isArray(value.ports) && value.ports.every(isManagedContainerPort))) &&
+    (value.started_at === undefined || typeof value.started_at === 'string') &&
+    (value.restart_count === undefined || isNonNegativeInteger(value.restart_count)) &&
+    (value.metrics_available === undefined || typeof value.metrics_available === 'boolean') &&
+    (value.cpu_percent === undefined || isNonNegativeNumber(value.cpu_percent)) &&
+    (value.cpu_count === undefined || isNonNegativeInteger(value.cpu_count)) &&
+    (value.memory_usage === undefined || isNonNegativeNumber(value.memory_usage)) &&
+    (value.memory_limit === undefined || isNonNegativeNumber(value.memory_limit)) &&
+    (value.network_rx === undefined || isNonNegativeNumber(value.network_rx)) &&
+    (value.network_tx === undefined || isNonNegativeNumber(value.network_tx))
+  )
+}
+
+function isManagedContainerPort(value: unknown): value is ManagedContainerPort {
+  return (
+    isRecord(value) &&
+    (value.ip === undefined || typeof value.ip === 'string') &&
+    isNonNegativeInteger(value.private_port) &&
+    (value.public_port === undefined || isNonNegativeInteger(value.public_port)) &&
+    typeof value.protocol === 'string'
+  )
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+function isNonNegativeNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -155,4 +227,52 @@ export async function listManagedAgents(
     throw new Error('Agent Connector returned an invalid agent list.')
   }
   return payload
+}
+
+export async function watchManagedAgentEvents(
+  accessToken: string,
+  organizationId: string,
+  signal: AbortSignal,
+  onConnected: () => void,
+  onInventoryUpdate: () => void,
+): Promise<void> {
+  const response = await fetchWithAuth(
+    `/api/v1/agents/events?organization_id=${encodeURIComponent(organizationId)}`,
+    accessToken,
+    {
+      headers: { Accept: 'text/event-stream' },
+      signal,
+    },
+  )
+  if (!response.ok) {
+    const payload = await readJson(response)
+    throw new Error(getErrorMessage(payload))
+  }
+  if (!response.body) {
+    throw new Error('Agent Connector did not provide a live event stream.')
+  }
+
+  onConnected()
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) {
+      return
+    }
+    buffer += decoder.decode(value, { stream: true })
+    const events = buffer.split(/\r?\n\r?\n/)
+    buffer = events.pop() ?? ''
+    for (const event of events) {
+      const eventName = event
+        .split(/\r?\n/)
+        .find((line) => line.startsWith('event:'))
+        ?.slice('event:'.length)
+        .trim()
+      if (eventName === 'container-inventory') {
+        onInventoryUpdate()
+      }
+    }
+  }
 }

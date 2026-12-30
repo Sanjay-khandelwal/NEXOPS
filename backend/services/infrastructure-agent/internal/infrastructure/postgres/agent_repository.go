@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -142,28 +143,51 @@ func (r *AgentRepository) RedeemEnrollment(
 	return agent, nil
 }
 
-func (r *AgentRepository) RecordHeartbeat(ctx context.Context, credentialHash []byte, version, runtimeStatus string, now time.Time) error {
-	result, err := r.db.ExecContext(ctx, `
+func (r *AgentRepository) RecordHeartbeatWithInventory(
+	ctx context.Context,
+	credentialHash []byte,
+	version, runtimeStatus string,
+	containers *[]domain.Container,
+	now time.Time,
+) (string, error) {
+	var inventoryJSON []byte
+	if containers != nil {
+		var err error
+		inventoryJSON, err = json.Marshal(*containers)
+		if err != nil {
+			return "", fmt.Errorf("encode container inventory: %w", err)
+		}
+	}
+
+	var organizationID string
+	err := r.db.QueryRowContext(ctx, `
 		UPDATE managed_agents
-		SET version = $2, runtime_status = $3, last_seen_at = $4
+		SET version = $2,
+			runtime_status = $3,
+			last_seen_at = $5,
+			container_inventory = COALESCE($4::jsonb, container_inventory),
+			container_inventory_at = CASE
+				WHEN $4::jsonb IS NULL THEN container_inventory_at
+				ELSE $5
+			END
 		WHERE credential_hash = $1 AND revoked_at IS NULL
-	`, credentialHash, version, runtimeStatus, now)
+		RETURNING organization_id::text
+	`, credentialHash, version, runtimeStatus, inventoryJSON, now).Scan(&organizationID)
 	if err != nil {
-		return fmt.Errorf("record agent heartbeat: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", domain.ErrAgentCredentialRejected
+		}
+		return "", fmt.Errorf("record agent heartbeat: %w", err)
 	}
-	rows, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("read heartbeat result: %w", err)
-	}
-	if rows == 0 {
-		return domain.ErrAgentCredentialRejected
-	}
-	return nil
+	return organizationID, nil
 }
 
 func (r *AgentRepository) ListAgents(ctx context.Context, organizationID string) ([]domain.Agent, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id::text, organization_id::text, owner_user_id::text, name, runtime, runtime_status, version, last_seen_at, created_at, revoked_at
+		SELECT
+			id::text, organization_id::text, owner_user_id::text, name, runtime,
+			runtime_status, version, last_seen_at, created_at, revoked_at,
+			container_inventory, container_inventory_at
 		FROM managed_agents
 		WHERE organization_id = $1::uuid
 		ORDER BY created_at DESC
@@ -177,6 +201,8 @@ func (r *AgentRepository) ListAgents(ctx context.Context, organizationID string)
 	for rows.Next() {
 		var agent domain.Agent
 		var lastSeenAt, revokedAt sql.NullTime
+		var containerInventory []byte
+		var containerInventoryAt sql.NullTime
 		if err := rows.Scan(
 			&agent.ID,
 			&agent.OrganizationID,
@@ -188,8 +214,16 @@ func (r *AgentRepository) ListAgents(ctx context.Context, organizationID string)
 			&lastSeenAt,
 			&agent.CreatedAt,
 			&revokedAt,
+			&containerInventory,
+			&containerInventoryAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan managed agent: %w", err)
+		}
+		if err := json.Unmarshal(containerInventory, &agent.Containers); err != nil {
+			return nil, fmt.Errorf("decode container inventory for agent %q: %w", agent.ID, err)
+		}
+		if agent.Containers == nil {
+			agent.Containers = []domain.Container{}
 		}
 		if lastSeenAt.Valid {
 			value := lastSeenAt.Time
@@ -198,6 +232,10 @@ func (r *AgentRepository) ListAgents(ctx context.Context, organizationID string)
 		if revokedAt.Valid {
 			value := revokedAt.Time
 			agent.RevokedAt = &value
+		}
+		if containerInventoryAt.Valid {
+			value := containerInventoryAt.Time
+			agent.ContainerInventoryAt = &value
 		}
 		agents = append(agents, agent)
 	}

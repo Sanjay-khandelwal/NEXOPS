@@ -44,8 +44,13 @@ its replacement atomically.
 The manager lists the user's organization agents at
 `GET /api/v1/agents?organization_id=<organization UUID>` and revokes an agent
 with `DELETE /api/v1/agents/<agent UUID>?organization_id=<organization UUID>`.
-Agents authenticate heartbeats with their own revocable credentials.
+The authenticated `GET /api/v1/agents/events?organization_id=<organization UUID>`
+endpoint streams inventory updates to dashboard clients. Agents authenticate
+heartbeats and inventory reports with their own revocable credentials.
 
 The manager tracks agent name, organization, runtime, version, health, and
-last-seen time. Container inventory and environment variables are not sent to
-the manager.
+last-seen time. It also stores the latest container inventory, including port
+mappings, start times, restart counts, and sampled CPU, memory, and cumulative
+network usage. Inventory is returned only through the authenticated
+organization-scoped agent list. Environment variables, logs, and container
+contents are not collected.

@@ -2,7 +2,12 @@
 
 The Docker agent runs on a Linux Docker host. It provides a local health and
 container API and enrolls with Agent Connector to report its version and Docker
-reachability. Container inventory is not sent to the manager.
+reachability. It watches Docker lifecycle events and reports updated inventory
+immediately, then samples resource metrics every 15 seconds. The authorized
+workspace dashboard receives container IDs, names, images, state, status, port
+mappings, start times, restart counts, and CPU, memory, and cumulative network
+usage for running containers. It does not send environment variables, logs, or
+container contents.
 
 ## Publish a versioned Docker Hub image
 
