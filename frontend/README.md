@@ -30,8 +30,14 @@ on session restore and logout revokes the active refresh token.
 - `src/features/auth/model`: persisted client session shape.
 - `src/features/auth/state`: login, refresh, and logout session lifecycle.
 - `src/features/auth/components`: registration, login, and route protection.
+- `src/pages/AgentInstallPage.tsx`: runtime selection and Docker host install instructions.
 - `src/components`: shared layout and reusable form controls.
 - `src/shared`: generic API utilities.
+
+The current agent setup page provides local Docker-agent installation
+instructions from a NEXOPS source checkout. The Docker agent does not yet enroll
+with the central agent connector, so it will not appear in a managed-agent
+list after installation.
 
 The browser session keeps the access and rotating refresh tokens in
 `sessionStorage`. On reload, the auth provider rotates the refresh token before

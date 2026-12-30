@@ -1,10 +1,13 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/joho/godotenv"
 )
 
 const (
@@ -22,6 +25,10 @@ type ManagerConfig struct {
 }
 
 func LoadManager() (ManagerConfig, error) {
+	if err := godotenv.Load(".env"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return ManagerConfig{}, fmt.Errorf("load .env file: %w", err)
+	}
+
 	cfg := ManagerConfig{
 		Address:            envOrDefault("SERVER_ADDR", defaultManagerAddr),
 		DatabaseURL:        strings.TrimSpace(os.Getenv("DATABASE_URL")),

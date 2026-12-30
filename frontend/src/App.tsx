@@ -6,6 +6,7 @@ import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { RegistrationPage } from './pages/RegistrationPage'
 import { VerifyEmailPage } from './pages/VerifyEmailPage'
+import { AgentInstallPage } from './pages/AgentInstallPage'
 import { WorkspacePage } from './pages/WorkspacePage'
 
 export default function App() {
@@ -19,6 +20,7 @@ export default function App() {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route element={<ProtectedRoute />}>
             <Route path="/workspace" element={<WorkspacePage />} />
+            <Route path="/workspace/agents/install" element={<AgentInstallPage />} />
           </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Routes>

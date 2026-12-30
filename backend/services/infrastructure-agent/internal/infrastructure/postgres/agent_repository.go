@@ -97,7 +97,7 @@ func (r *AgentRepository) RedeemEnrollment(
 	return agent, nil
 }
 
-func (r *AgentRepository) RecordHeartbeat(ctx context.Context, credentialHash []byte, version string, now time.Time) error {
+func (r *AgentRepository) RecordHeartbeat(ctx context.Context, credentialHash []byte, version, runtimeStatus string, now time.Time) error {
 	result, err := r.db.ExecContext(ctx, `
 		UPDATE managed_agents
 		SET version = $2, runtime_status = $3, last_seen_at = $4

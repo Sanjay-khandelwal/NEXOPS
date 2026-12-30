@@ -7,6 +7,7 @@ require (
 	github.com/gin-gonic/gin v1.13.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/jackc/pgx/v5 v5.14.1
+	github.com/joho/godotenv v1.5.1
 	github.com/moby/moby/api v1.57.1
 	github.com/moby/moby/client v0.6.4
 	github.com/spf13/cobra v1.10.2
