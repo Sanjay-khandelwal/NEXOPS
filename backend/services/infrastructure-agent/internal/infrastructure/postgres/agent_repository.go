@@ -1,0 +1,179 @@
+package postgres
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/infrastructure-agent/internal/domain"
+)
+
+type AgentRepository struct {
+	db *sql.DB
+}
+
+func NewAgentRepository(db *sql.DB) *AgentRepository {
+	return &AgentRepository{db: db}
+}
+
+func (r *AgentRepository) Ping(ctx context.Context) error {
+	return r.db.PingContext(ctx)
+}
+
+func (r *AgentRepository) CreateEnrollment(
+	ctx context.Context,
+	ownerUserID, organizationID, name string,
+	tokenHash []byte,
+	expiresAt time.Time,
+) error {
+	_, err := r.db.ExecContext(ctx, `
+		DELETE FROM agent_enrollment_tokens
+		WHERE expires_at <= NOW() OR redeemed_at IS NOT NULL
+	`)
+	if err != nil {
+		return fmt.Errorf("clean expired enrollment tokens: %w", err)
+	}
+
+	_, err = r.db.ExecContext(ctx, `
+		INSERT INTO agent_enrollment_tokens
+			(token_hash, owner_user_id, organization_id, agent_name, expires_at)
+		VALUES ($1, $2::uuid, $3::uuid, $4, $5)
+	`, tokenHash, ownerUserID, organizationID, name, expiresAt)
+	if err != nil {
+		return fmt.Errorf("store enrollment token: %w", err)
+	}
+	return nil
+}
+
+func (r *AgentRepository) RedeemEnrollment(
+	ctx context.Context,
+	enrollmentHash, credentialHash []byte,
+	runtime, version string,
+	now time.Time,
+) (domain.Agent, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.Agent{}, fmt.Errorf("begin agent enrollment: %w", err)
+	}
+	defer tx.Rollback()
+
+	var ownerUserID, organizationID, name string
+	err = tx.QueryRowContext(ctx, `
+		UPDATE agent_enrollment_tokens
+		SET redeemed_at = $2
+		WHERE token_hash = $1 AND redeemed_at IS NULL AND expires_at > $2
+		RETURNING owner_user_id::text, organization_id::text, agent_name
+	`, enrollmentHash, now).Scan(&ownerUserID, &organizationID, &name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Agent{}, domain.ErrEnrollmentRejected
+	}
+	if err != nil {
+		return domain.Agent{}, fmt.Errorf("redeem enrollment token: %w", err)
+	}
+
+	var agent domain.Agent
+	err = tx.QueryRowContext(ctx, `
+		INSERT INTO managed_agents
+			(owner_user_id, organization_id, name, runtime, version, credential_hash, created_at)
+		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7)
+		RETURNING id::text, organization_id::text, owner_user_id::text, name, runtime, version, created_at
+	`, ownerUserID, organizationID, name, runtime, version, credentialHash, now).Scan(
+		&agent.ID,
+		&agent.OrganizationID,
+		&agent.CreatedByUserID,
+		&agent.Name,
+		&agent.Runtime,
+		&agent.Version,
+		&agent.CreatedAt,
+	)
+	if err != nil {
+		return domain.Agent{}, fmt.Errorf("create managed agent: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.Agent{}, fmt.Errorf("commit agent enrollment: %w", err)
+	}
+	return agent, nil
+}
+
+func (r *AgentRepository) RecordHeartbeat(ctx context.Context, credentialHash []byte, version string, now time.Time) error {
+	result, err := r.db.ExecContext(ctx, `
+		UPDATE managed_agents
+		SET version = $2, runtime_status = $3, last_seen_at = $4
+		WHERE credential_hash = $1 AND revoked_at IS NULL
+	`, credentialHash, version, runtimeStatus, now)
+	if err != nil {
+		return fmt.Errorf("record agent heartbeat: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("read heartbeat result: %w", err)
+	}
+	if rows == 0 {
+		return domain.ErrAgentCredentialRejected
+	}
+	return nil
+}
+
+func (r *AgentRepository) ListAgents(ctx context.Context, organizationID string) ([]domain.Agent, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id::text, organization_id::text, owner_user_id::text, name, runtime, runtime_status, version, last_seen_at, created_at, revoked_at
+		FROM managed_agents
+		WHERE organization_id = $1::uuid
+		ORDER BY created_at DESC
+	`, organizationID)
+	if err != nil {
+		return nil, fmt.Errorf("query managed agents: %w", err)
+	}
+	defer rows.Close()
+
+	agents := make([]domain.Agent, 0)
+	for rows.Next() {
+		var agent domain.Agent
+		var lastSeenAt, revokedAt sql.NullTime
+		if err := rows.Scan(
+			&agent.ID,
+			&agent.OrganizationID,
+			&agent.CreatedByUserID,
+			&agent.Name,
+			&agent.Runtime,
+			&agent.RuntimeStatus,
+			&agent.Version,
+			&lastSeenAt,
+			&agent.CreatedAt,
+			&revokedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan managed agent: %w", err)
+		}
+		if lastSeenAt.Valid {
+			value := lastSeenAt.Time
+			agent.LastSeenAt = &value
+		}
+		if revokedAt.Valid {
+			value := revokedAt.Time
+			agent.RevokedAt = &value
+		}
+		agents = append(agents, agent)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate managed agents: %w", err)
+	}
+	return agents, nil
+}
+
+func (r *AgentRepository) RevokeAgent(ctx context.Context, organizationID, agentID string, now time.Time) (bool, error) {
+	result, err := r.db.ExecContext(ctx, `
+		UPDATE managed_agents
+		SET revoked_at = $3
+		WHERE id::text = $1 AND organization_id = $2::uuid AND revoked_at IS NULL
+	`, agentID, organizationID, now)
+	if err != nil {
+		return false, fmt.Errorf("revoke managed agent: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("read revoke result: %w", err)
+	}
+	return rows > 0, nil
+}

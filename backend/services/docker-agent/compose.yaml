@@ -1,0 +1,26 @@
+services:
+  docker-agent:
+    image: ${DOCKER_AGENT_IMAGE:-docker-agent:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DOCKER_HOST: ${DOCKER_HOST:-unix:///var/run/docker.sock}
+      GIN_MODE: release
+    user: "10001:10001"
+    group_add:
+      - "${DOCKER_GID:?Set DOCKER_GID to the group ID of the Docker socket}"
+    volumes:
+      - type: bind
+        source: ${DOCKER_SOCKET_PATH:-/var/run/docker.sock}
+        target: /var/run/docker.sock
+    ports:
+      - "127.0.0.1:8085:8085"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

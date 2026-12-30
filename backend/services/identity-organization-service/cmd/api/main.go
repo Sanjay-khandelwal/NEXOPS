@@ -80,8 +80,9 @@ func run() error {
 		}
 	}()
 
+	userRepository := postgres.NewUserRepository(db)
 	authService, err := appidentity.NewAuthService(
-		postgres.NewUserRepository(db),
+		userRepository,
 		passwordsecurity.NewBcryptPasswordHasher(),
 		tokenService,
 		kafkaProducer,
@@ -91,9 +92,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("configure auth service: %w", err)
 	}
+	organizationService := appidentity.NewOrganizationMembershipService(tokenService, userRepository)
 
 	gin.SetMode(cfg.Server.Mode)
-	router := transporthttp.NewRouter(authService)
+	router := transporthttp.NewRouter(authService, organizationService)
 
 	if err := router.Run(fmt.Sprintf(":%d", cfg.Server.Port)); err != nil {
 		return fmt.Errorf("run HTTP server: %w", err)

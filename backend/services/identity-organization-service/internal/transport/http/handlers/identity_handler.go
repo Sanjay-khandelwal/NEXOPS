@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	appidentity "github.com/Sanjay-khandelwal/NEXOPS/backend/services/identity-organization-service/internal/application/identity"
 	domainidentity "github.com/Sanjay-khandelwal/NEXOPS/backend/services/identity-organization-service/internal/domain/identity"
@@ -13,11 +14,40 @@ import (
 )
 
 type IdentityHandler struct {
-	authService appidentity.AuthService
+	authService         appidentity.AuthService
+	organizationService *appidentity.OrganizationMembershipService
 }
 
-func NewIdentityHandler(authService appidentity.AuthService) *IdentityHandler {
-	return &IdentityHandler{authService: authService}
+func NewIdentityHandler(
+	authService appidentity.AuthService,
+	organizationService *appidentity.OrganizationMembershipService,
+) *IdentityHandler {
+	return &IdentityHandler{
+		authService:         authService,
+		organizationService: organizationService,
+	}
+}
+
+func (h *IdentityHandler) CurrentOrganizations(c *gin.Context) {
+	const prefix = "Bearer "
+	header := c.GetHeader("Authorization")
+	if !strings.HasPrefix(header, prefix) {
+		response.Respond(c, http.StatusUnauthorized, "unauthorized", nil)
+		return
+	}
+	accessToken := strings.TrimSpace(strings.TrimPrefix(header, prefix))
+
+	organizations, err := h.organizationService.ListForAccessToken(c.Request.Context(), accessToken)
+	if errors.Is(err, appidentity.ErrInvalidAccessToken) {
+		response.Respond(c, http.StatusUnauthorized, "unauthorized", nil)
+		return
+	}
+	if err != nil {
+		_ = c.Error(err)
+		response.Respond(c, http.StatusInternalServerError, "internal server error", nil)
+		return
+	}
+	response.Respond(c, http.StatusOK, "organizations retrieved", organizations)
 }
 
 func (h *IdentityHandler) Register(c *gin.Context) {

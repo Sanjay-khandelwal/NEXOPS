@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: agent_manager
+      POSTGRES_USER: agent_manager
+      POSTGRES_PASSWORD: ${AGENT_DB_PASSWORD:?Set AGENT_DB_PASSWORD in the manager env file}
+    volumes:
+      - agent-manager-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent_manager -d agent_manager"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  infrastructure-agent:
+    image: ${AGENT_MANAGER_IMAGE:-agent-connector:local}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    environment:
+      SERVER_ADDR: ":8086"
+      DATABASE_URL: postgres://agent_manager:${AGENT_DB_PASSWORD}@postgres:5432/agent_manager?sslmode=disable
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL:-http://identity-organization-service:8080}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8086:8086"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  agent-manager-data:

@@ -6,6 +6,7 @@ import (
 )
 
 func RegisterIdentityRoutes(router *gin.RouterGroup, handler *handlers.IdentityHandler) {
+	router.GET("/me/organizations", handler.CurrentOrganizations)
 	router.POST("/register", handler.Register)
 	router.POST("/login", handler.Login)
 	router.POST("/refresh", handler.Refresh)

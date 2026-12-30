@@ -28,6 +28,11 @@ token to `POST /api/v1/identity/refresh` to rotate the pair, or to
 `POST /api/v1/identity/logout` to revoke it. Refresh tokens are opaque, stored hashed,
 and replaced on use. The login response includes the user's default organization ID.
 
+`GET /api/v1/identity/me/organizations` accepts the access token as a Bearer token and
+returns the authenticated user ID and their active organization IDs. The agent
+management service uses this endpoint to verify organization membership before
+creating enrollment tokens or listing and revoking organization agents.
+
 For local development, create the topic before registering users:
 
 ```bash

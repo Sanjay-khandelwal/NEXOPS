@@ -93,4 +93,30 @@ func (r *UserRepository) FindByEmail(ctx context.Context, email string) (*domain
 	return user, nil
 }
 
+func (r *UserRepository) ListOrganizationIDs(ctx context.Context, userID string) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT organization_id::text
+		FROM tbl_organization_members
+		WHERE user_id = $1::uuid AND status = 'active'
+		ORDER BY is_default DESC, joined_at
+	`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list user organizations: %w", err)
+	}
+	defer rows.Close()
+
+	organizationIDs := make([]string, 0)
+	for rows.Next() {
+		var organizationID string
+		if err := rows.Scan(&organizationID); err != nil {
+			return nil, fmt.Errorf("scan user organization: %w", err)
+		}
+		organizationIDs = append(organizationIDs, organizationID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate user organizations: %w", err)
+	}
+	return organizationIDs, nil
+}
+
 var _ domainuser.Repository = (*UserRepository)(nil)
