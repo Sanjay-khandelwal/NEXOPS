@@ -1,0 +1,19 @@
+
+agent:
+  name: infrastructure-agent
+  environment: development
+
+logging:
+  level: info
+  format: json
+
+monitoring:
+  enabled: true
+  collection_interval: 5s
+
+docker:
+  socket: /var/run/docker.sock
+  api_version: ""
+  discovery:
+    enabled: true
+    refresh_interval: 10s
