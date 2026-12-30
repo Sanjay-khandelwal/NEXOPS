@@ -1,16 +1,15 @@
 package main
 
 import (
-	"log"
+	"log/slog"
+	"os"
 
-	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/infrastructure-agent/internal/config"
+	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/infrastructure-agent/internal/bootstrap"
 )
 
 func main() {
-	cfg, err := config.Load("configs/agent.yaml")
-	if err != nil {
-		log.Fatalf("load agent configuration: %v", err)
+	if err := bootstrap.InApp(); err != nil {
+		slog.Error("agent startup failed", "error", err)
+		os.Exit(1)
 	}
-
-	log.Printf("loaded configuration for %s (%s)", cfg.Agent.Name, cfg.Agent.Environment)
 }
