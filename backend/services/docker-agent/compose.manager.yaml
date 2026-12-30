@@ -1,0 +1,17 @@
+services:
+  docker-agent:
+    environment:
+      AGENT_MANAGER_URL: ${AGENT_MANAGER_URL:?Set AGENT_MANAGER_URL to the reachable Agent Connector HTTPS URL}
+      AGENT_ENROLLMENT_TOKEN_FILE: /run/secrets/agent_enrollment_token
+      AGENT_STATE_DIR: /var/lib/docker-agent
+    volumes:
+      - docker-agent-state:/var/lib/docker-agent
+    secrets:
+      - agent_enrollment_token
+
+volumes:
+  docker-agent-state:
+
+secrets:
+  agent_enrollment_token:
+    file: ${AGENT_ENROLLMENT_TOKEN_FILE:?Set AGENT_ENROLLMENT_TOKEN_FILE to the token file on this host}

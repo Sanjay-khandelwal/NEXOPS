@@ -1,5 +1,7 @@
 .git
 .env
 **/.env
+.agent-enrollment-token
+**/.agent-enrollment-token
 bin/
 dist/

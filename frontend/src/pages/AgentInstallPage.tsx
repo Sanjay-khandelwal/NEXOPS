@@ -1,220 +1,536 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AuthLayout } from '../components/layout/AuthLayout'
+import { WorkspaceLayout } from '../components/layout/WorkspaceLayout'
+import { useAuth } from '../features/auth/state/AuthContext'
+import { createEnrollmentToken, listOrganizationIds } from '../features/agents/api/agentsApi'
 
-const installCommand = `cd backend/services/docker-agent
-export DOCKER_SOCKET_PATH=/var/run/docker.sock
-export DOCKER_GID="$(stat -c '%g' "$DOCKER_SOCKET_PATH")"
-docker compose up --build -d`
-
-const healthCommand = 'curl http://127.0.0.1:8085/health'
+type SetupStep = 1 | 2 | 3
+const dockerAgentImage =
+  import.meta.env.VITE_DOCKER_AGENT_IMAGE?.trim() ||
+  'sanjay932/nexops:tagname'
 
 export function AgentInstallPage() {
-  const [selectedRuntime, setSelectedRuntime] = useState('')
-  const [showInstructions, setShowInstructions] = useState(false)
-  const [copyError, setCopyError] = useState<string | null>(null)
-  const [copied, setCopied] = useState<string | null>(null)
+  const { session } = useAuth()
+  const [step, setStep] = useState<SetupStep>(1)
+  const [organizationIds, setOrganizationIds] = useState<string[]>([])
+  const [selectedOrganizationId, setSelectedOrganizationId] = useState('')
+  const [agentName, setAgentName] = useState(createDefaultHostLabel)
+  const managerURL = import.meta.env.VITE_AGENT_CONNECTOR_PUBLIC_URL?.trim() ?? ''
+  const [enrollmentToken, setEnrollmentToken] = useState('')
+  const [expiresAt, setExpiresAt] = useState('')
+  const [loadingOrganizations, setLoadingOrganizations] = useState(true)
+  const [creatingToken, setCreatingToken] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [copyState, setCopyState] = useState<
+    'idle' | 'token' | 'save' | 'install' | 'health' | 'cleanup' | 'failed'
+  >('idle')
 
-  async function copyCommand(label: string, command: string) {
-    setCopyError(null)
-    setCopied(null)
+  useEffect(() => {
+    if (!session) {
+      return
+    }
+    let active = true
+    void listOrganizationIds(session.access_token)
+      .then((ids) => {
+        if (!active) {
+          return
+        }
+        setOrganizationIds(ids)
+        const preferred = session.user.default_organization_id
+        setSelectedOrganizationId(
+          preferred && ids.includes(preferred) ? preferred : (ids[0] ?? ''),
+        )
+        setError(null)
+      })
+      .catch((loadError: unknown) => {
+        if (active) {
+          setError(errorMessage(loadError, 'Could not load your organizations.'))
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoadingOrganizations(false)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [session])
+
+  const installCommand = `export AGENT_MANAGER_URL=${shellQuote(managerURL)}
+export AGENT_ENROLLMENT_TOKEN_FILE=/etc/nexops/docker-agent/enrollment-token
+export DOCKER_SOCKET_PATH=/var/run/docker.sock
+export DOCKER_GID="$(stat -c '%g' "$DOCKER_SOCKET_PATH")"
+docker volume create nexops-docker-agent-state
+docker run -d --name nexops-docker-agent \\
+  --restart unless-stopped \\
+  --user 10001:10001 \\
+  --group-add "$DOCKER_GID" \\
+  --read-only --tmpfs /tmp --cap-drop ALL \\
+  --security-opt no-new-privileges:true \\
+  -p 127.0.0.1:8085:8085 \\
+  -e DOCKER_HOST=unix:///var/run/docker.sock \\
+  -e AGENT_MANAGER_URL="$AGENT_MANAGER_URL" \\
+  -e AGENT_ENROLLMENT_TOKEN_FILE=/run/secrets/agent_enrollment_token \\
+  -e AGENT_STATE_DIR=/var/lib/docker-agent \\
+  -v /var/run/docker.sock:/var/run/docker.sock \\
+  -v nexops-docker-agent-state:/var/lib/docker-agent \\
+  -v "$AGENT_ENROLLMENT_TOKEN_FILE:/run/secrets/agent_enrollment_token:ro" \\
+  ${shellQuote(dockerAgentImage)}`
+
+  const saveTokenCommand = `sudo install -d -o root -g 10001 -m 0750 /etc/nexops/docker-agent
+printf '%s' "$AGENT_ENROLLMENT_TOKEN" | sudo tee /etc/nexops/docker-agent/enrollment-token >/dev/null
+unset AGENT_ENROLLMENT_TOKEN
+sudo chown root:10001 /etc/nexops/docker-agent/enrollment-token
+sudo chmod 0440 /etc/nexops/docker-agent/enrollment-token`
+
+  if (!session) {
+    return null
+  }
+
+  async function handleGenerateToken(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!session) {
+      return
+    }
+    setError(null)
+    setEnrollmentToken('')
+    setCopyState('idle')
+    if (!selectedOrganizationId) {
+      setError('No default organization is available for this account.')
+      return
+    }
+    const trimmedName = agentName.trim()
+    if (!trimmedName || trimmedName.length > 128) {
+      setError('Enter an agent name with 1 to 128 characters.')
+      return
+    }
+    if (!managerURL) {
+      setError('Docker Connector is not configured for this NEXOPS deployment.')
+      return
+    }
+    let parsedManagerURL: URL
     try {
-      await navigator.clipboard.writeText(command)
-      setCopied(label)
+      parsedManagerURL = new URL(managerURL)
     } catch {
-      setCopyError('Clipboard access was denied. Select and copy the command instead.')
+      setError('Docker Connector is not configured correctly. Contact your NEXOPS administrator.')
+      return
+    }
+    if (isLocalhost(parsedManagerURL.hostname) || parsedManagerURL.protocol !== 'https:') {
+      setError('Docker Connector is not configured for remote installation. Contact your NEXOPS administrator.')
+      return
+    }
+
+    setCreatingToken(true)
+    try {
+      const result = await createEnrollmentToken(
+        session.access_token,
+        selectedOrganizationId,
+        trimmedName,
+      )
+      setEnrollmentToken(result.enrollment_token)
+      setExpiresAt(result.expires_at)
+      setStep(3)
+    } catch (createError: unknown) {
+      setError(errorMessage(createError, 'Could not create an enrollment token.'))
+    } finally {
+      setCreatingToken(false)
+    }
+  }
+
+  async function copyValue(
+    label: 'token' | 'save' | 'install' | 'health' | 'cleanup',
+    value: string,
+  ) {
+    setCopyState('idle')
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopyState(label)
+    } catch {
+      setCopyState('failed')
     }
   }
 
   return (
-    <AuthLayout>
-      <Link
-        className="text-sm font-medium text-cyan-800 hover:text-cyan-950"
-        to="/workspace"
-      >
-        ← Back to workspace
-      </Link>
-
-      <div className="mt-6">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-cyan-700">
-          Agent setup
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight text-slate-950">
-          {showInstructions ? 'Install your agent' : 'Choose an agent'}
-        </h1>
-        <p className="mt-3 text-sm leading-6 text-slate-600">
-          {showInstructions
-            ? 'Run these steps on the Linux host that has access to Docker.'
-            : 'Select the runtime installed on the host you want to connect.'}
-        </p>
+    <WorkspaceLayout activeSection="agents">
+      <div className="flex flex-col justify-between gap-5 border-b border-slate-200 pb-6 sm:flex-row sm:items-end">
+        <div>
+          <Link className="text-sm font-medium text-slate-500 hover:text-slate-900" to="/workspace">
+            Connectors
+          </Link>
+          <p className="mt-5 text-sm font-medium text-cyan-800">Docker connector</p>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-950">
+            Connect a Docker host
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+            Install one lightweight connector on each Linux Docker host you
+            want to manage.
+          </p>
+        </div>
+        <span className="inline-flex w-fit items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">
+          Docker connector
+        </span>
       </div>
 
-      <ol aria-label="Setup progress" className="mt-6 flex items-center gap-2 text-xs">
-        <li
-          aria-current={showInstructions ? undefined : 'step'}
-          className={`rounded-full px-3 py-2 font-semibold ${showInstructions ? 'bg-slate-100 text-slate-500' : 'bg-cyan-100 text-cyan-900'}`}
-        >
-          1. Select runtime
-        </li>
-        <li
-          aria-current={showInstructions ? 'step' : undefined}
-          className={`rounded-full px-3 py-2 font-semibold ${showInstructions ? 'bg-cyan-100 text-cyan-900' : 'bg-slate-100 text-slate-500'}`}
-        >
-          2. Install
-        </li>
+      <ol aria-label="Docker Connector setup steps" className="mt-6 grid gap-2 sm:grid-cols-3">
+        <StepIndicator active={step === 1} complete={step > 1} number="01" title="Connector" />
+        <StepIndicator active={step === 2} complete={step > 2} number="02" title="Host details" />
+        <StepIndicator active={step === 3} complete={false} number="03" title="Install" />
       </ol>
 
-      {!showInstructions ? (
-        <section aria-label="Available agent runtimes" className="mt-6 space-y-3">
-          <label
-            className={`block cursor-pointer rounded-2xl border p-4 transition ${selectedRuntime === 'docker' ? 'border-cyan-600 bg-cyan-50 ring-2 ring-cyan-100' : 'border-slate-200 bg-white hover:border-slate-300'}`}
-          >
-            <span className="flex items-start gap-3">
-              <input
-                checked={selectedRuntime === 'docker'}
-                className="mt-1 accent-cyan-700"
-                name="agent-runtime"
-                onChange={() => setSelectedRuntime('docker')}
-                type="radio"
-                value="docker"
-              />
-              <span>
-                <span className="block font-semibold text-slate-950">
-                  Docker agent
-                </span>
-                <span className="mt-1 block text-sm leading-5 text-slate-600">
-                  Installs on a Linux Docker host and reads containers through
-                  the Docker socket.
-                </span>
-                <span className="mt-3 inline-flex rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
-                  Installation steps available
-                </span>
-              </span>
-            </span>
-          </label>
-
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-4">
-            <p className="font-semibold text-slate-700">Kubernetes agent</p>
-            <p className="mt-1 text-sm leading-5 text-slate-500">
-              Not available yet. Select Docker to continue.
-            </p>
-          </div>
-
-          <button
-            className="mt-2 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={selectedRuntime !== 'docker'}
-            onClick={() => setShowInstructions(true)}
-            type="button"
-          >
-            Continue to installation
-          </button>
-        </section>
-      ) : (
-        <section className="mt-6 space-y-5">
-          <div
-            className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900"
-            role="status"
-          >
-            Current limitation: this installs the standalone Docker agent. It
-            serves its local API but does not yet enroll with Agent Connector
-            or appear in the NEXOPS agent list.
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-4">
-            <h2 className="font-semibold text-slate-950">Before you start</h2>
-            <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-5 text-slate-600">
-              <li>Use a Linux host with Docker Engine and Docker Compose.</li>
-              <li>Run the command from a NEXOPS source checkout.</li>
-              <li>
-                Docker socket access is highly privileged; install only on a
-                host where you trust this agent.
-              </li>
-            </ul>
-          </div>
-
-          <CommandBlock
-            copied={copied === 'install'}
-            description="Build and start the Docker agent from the project checkout:"
-            error={copyError}
-            label="Install command"
-            onCopy={() => void copyCommand('install', installCommand)}
-            value={installCommand}
-          />
-
-          <CommandBlock
-            copied={copied === 'health'}
-            description="Run this on the Docker host to check the agent and Docker connection:"
-            error={copyError}
-            label="Verify installation"
-            onCopy={() => void copyCommand('health', healthCommand)}
-            value={healthCommand}
-          />
-
-          {copied && (
-            <p aria-live="polite" className="text-sm text-emerald-700" role="status">
-              Command copied.
-            </p>
-          )}
-          {copyError && (
-            <p aria-live="polite" className="text-sm text-rose-700" role="alert">
-              {copyError}
-            </p>
-          )}
-
-          <button
-            className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600"
-            onClick={() => setShowInstructions(false)}
-            type="button"
-          >
-            Back to agent selection
-          </button>
-
-          <p className="text-xs leading-5 text-slate-500">
-            Customer self-service image downloads will be available after a
-            versioned Docker agent image is published.
-          </p>
-        </section>
+      {error && (
+        <p
+          aria-live="assertive"
+          className="mt-5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          role="alert"
+        >
+          {error}
+        </p>
       )}
-    </AuthLayout>
+
+      <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+        {step === 1 && (
+          <>
+            <SectionHeading
+              eyebrow="Step 1"
+              title="Select a connector"
+              description="Choose the infrastructure runtime to connect to your NEXOPS workspace."
+            />
+            <div className="mt-6 grid gap-3 md:grid-cols-2">
+              <button
+                aria-pressed="true"
+                className="rounded-xl border border-slate-900 bg-white p-5 text-left ring-1 ring-slate-900"
+                type="button"
+              >
+                <span className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-950">Docker Connector</span>
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                    Available
+                  </span>
+                </span>
+                <span className="mt-2 block text-sm leading-5 text-slate-600">
+                  Connects one Linux Docker host to your NEXOPS workspace.
+                </span>
+              </button>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-5">
+                <span className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-700">Kubernetes</span>
+                  <span className="rounded-full bg-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600">
+                    Coming later
+                  </span>
+                </span>
+                <span className="mt-2 block text-sm leading-5 text-slate-500">
+                  Kubernetes agent installation is not available yet.
+                </span>
+              </div>
+            </div>
+            <button
+              className="mt-6 inline-flex min-h-11 items-center justify-center rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-700"
+              onClick={() => {
+                setError(null)
+                setStep(2)
+              }}
+              type="button"
+            >
+              Continue
+            </button>
+          </>
+        )}
+
+        {step === 2 && (
+          <form className="space-y-5" onSubmit={(event) => void handleGenerateToken(event)}>
+            <SectionHeading
+              eyebrow="Step 2"
+              title="Configure the Docker host"
+              description="Your connector is attached to your organization automatically. Each host gets a one-use enrollment token."
+            />
+
+            {loadingOrganizations ? (
+              <p className="text-sm text-slate-500" role="status">Loading organizations…</p>
+            ) : organizationIds.length === 0 ? (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                Your account has no active organizations. Join or create an
+                organization before connecting a Docker host.
+              </p>
+            ) : (
+              <div className="rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                This connector will be added to your default organization automatically.
+              </div>
+            )}
+
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-medium text-slate-800">
+                Host label
+              </span>
+              <input
+                autoComplete="off"
+                className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-cyan-700 focus:outline-none focus:ring-2 focus:ring-cyan-100"
+                maxLength={128}
+                onChange={(event) => setAgentName(event.target.value)}
+                required
+                value={agentName}
+              />
+              <span className="mt-1 block text-xs text-slate-500">
+                A default label is generated. You can change it to identify this server.
+              </span>
+            </label>
+
+            {!managerURL && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                This workspace has not configured its Docker Connector endpoint yet.
+                Contact your NEXOPS administrator.
+              </p>
+            )}
+
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
+              <button
+                className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                onClick={() => setStep(1)}
+                type="button"
+              >
+                Back
+              </button>
+              <button
+                className="min-h-11 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={
+                  creatingToken ||
+                  loadingOrganizations ||
+                  organizationIds.length === 0 ||
+                  !managerURL
+                }
+                type="submit"
+              >
+                {creatingToken ? 'Preparing connector…' : 'Prepare Docker Connector'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {step === 3 && (
+          <div className="space-y-6">
+            <SectionHeading
+              eyebrow="Step 3"
+              title="Install the Docker Connector"
+              description={`Host “${agentName.trim()}” is ready. Run the commands on that Linux Docker server.`}
+            />
+
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-5 text-amber-950">
+              The enrollment token is shown only once and expires at{' '}
+              <time dateTime={expiresAt}>{new Date(expiresAt).toLocaleString()}</time>.
+              Keep it private.
+            </div>
+
+            <div className="rounded-xl border border-slate-200 p-4">
+              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">One-time enrollment token</h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Paste this into the hidden prompt in the server terminal.
+                  </p>
+                </div>
+                <button
+                  className="min-h-9 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  onClick={() => void copyValue('token', enrollmentToken)}
+                  type="button"
+                >
+                  Copy token
+                </button>
+              </div>
+              <code className="mt-3 block overflow-x-auto rounded-lg bg-slate-950 p-3 font-mono text-sm text-slate-100">
+                {enrollmentToken}
+              </code>
+            </div>
+
+            <CommandBlock
+              copied={copyState === 'token'}
+              description="Run this line by itself in the Docker server's Linux terminal. At the hidden prompt, paste the token and press Enter."
+              label="Read the token securely"
+              onCopy={() => void copyValue(
+                'token',
+                `read -r -s -p 'Paste the one-time enrollment token, then press Enter: ' AGENT_ENROLLMENT_TOKEN`,
+              )}
+              value={`read -r -s -p 'Paste the one-time enrollment token, then press Enter: ' AGENT_ENROLLMENT_TOKEN`}
+            />
+
+            <CommandBlock
+              copied={copyState === 'save'}
+              description="After the token prompt returns, run this block in the same terminal to save it with restricted permissions."
+              label="Save the token for first startup"
+              onCopy={() => void copyValue('save', saveTokenCommand)}
+              value={saveTokenCommand}
+            />
+
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-5 text-amber-950">
+              The Docker socket grants broad control over the host. Only install
+              this agent on a server you administer and trust.
+            </div>
+
+            <div
+              className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-5 text-amber-950"
+              role="status"
+            >
+              Confirm that <code>{dockerAgentImage}</code> is available in
+              Docker Hub before running the install command.
+            </div>
+
+            <CommandBlock
+              copied={copyState === 'install'}
+              description="Run after saving the token. Docker pulls the published image; no source checkout is needed."
+              label="Start the Docker agent"
+              onCopy={() => void copyValue('install', installCommand)}
+              value={installCommand}
+            />
+
+            <CommandBlock
+              copied={copyState === 'health'}
+              description="Run on the Docker host to confirm the agent can reach Docker."
+              label="Verify the agent"
+              onCopy={() => void copyValue('health', 'curl http://127.0.0.1:8085/health')}
+              value="curl http://127.0.0.1:8085/health"
+            />
+
+            <CommandBlock
+              copied={copyState === 'cleanup'}
+              description="After the dashboard shows the agent online, clear the one-time token file."
+              label="Remove the one-time token"
+              onCopy={() => void copyValue(
+                'cleanup',
+                'sudo truncate -s 0 "$AGENT_ENROLLMENT_TOKEN_FILE"',
+              )}
+              value='sudo truncate -s 0 "$AGENT_ENROLLMENT_TOKEN_FILE"'
+            />
+
+            {copyState !== 'idle' && copyState !== 'failed' && (
+              <p aria-live="polite" className="text-sm text-emerald-700" role="status">
+                Copied to clipboard.
+              </p>
+            )}
+            {copyState === 'failed' && (
+              <p aria-live="assertive" className="text-sm text-rose-700" role="alert">
+                Could not access the clipboard. Select and copy the text instead.
+              </p>
+            )}
+
+            <button
+              className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              onClick={() => {
+                setStep(2)
+                setEnrollmentToken('')
+                setExpiresAt('')
+              }}
+              type="button"
+            >
+              Start over
+            </button>
+          </div>
+        )}
+      </section>
+
+      <p className="mt-4 text-xs leading-5 text-slate-500">
+        Image: <code>{dockerAgentImage}</code>.{' '}
+        Set <code>VITE_DOCKER_AGENT_IMAGE</code> in the frontend build
+        environment to change it.
+      </p>
+    </WorkspaceLayout>
   )
 }
 
-interface CommandBlockProps {
-  copied: boolean
+function StepIndicator({
+  active,
+  complete,
+  number,
+  title,
+}: {
+  active: boolean
+  complete: boolean
+  number: string
+  title: string
+}) {
+  return (
+    <li
+      aria-current={active ? 'step' : undefined}
+      className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 ${
+        active
+          ? 'border-slate-900 bg-white'
+          : complete
+            ? 'border-emerald-200 bg-emerald-50'
+            : 'border-slate-200 bg-slate-100'
+      }`}
+    >
+      <span className="font-mono text-xs font-semibold text-slate-500">{number}</span>
+      <span className="text-sm font-medium text-slate-800">{title}</span>
+    </li>
+  )
+}
+
+function SectionHeading({
+  description,
+  eyebrow,
+  title,
+}: {
   description: string
-  error: string | null
-  label: string
-  onCopy: () => void
-  value: string
+  eyebrow: string
+  title: string
+}) {
+  return (
+    <div>
+      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-cyan-800">
+        {eyebrow}
+      </p>
+      <h2 className="mt-1 text-xl font-semibold tracking-tight text-slate-950">{title}</h2>
+      <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{description}</p>
+    </div>
+  )
 }
 
 function CommandBlock({
   copied,
   description,
-  error,
   label,
   onCopy,
   value,
-}: CommandBlockProps) {
+}: {
+  copied: boolean
+  description: string
+  label: string
+  onCopy: () => void
+  value: string
+}) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4">
-      <div className="flex items-start justify-between gap-3">
+    <div className="rounded-xl border border-slate-200 p-4">
+      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
         <div>
-          <h2 className="font-semibold text-slate-950">{label}</h2>
+          <h2 className="text-sm font-semibold text-slate-900">{label}</h2>
           <p className="mt-1 text-sm leading-5 text-slate-600">{description}</p>
         </div>
         <button
-          aria-label={`Copy ${label.toLowerCase()} command`}
-          className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600"
+          className="min-h-9 shrink-0 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           onClick={onCopy}
           type="button"
         >
-          {copied && !error ? 'Copied' : 'Copy'}
+          {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
-      <pre className="mt-3 overflow-x-auto rounded-xl bg-slate-950 p-3 text-xs leading-5 text-slate-100">
+      <pre className="mt-3 max-h-80 overflow-auto rounded-lg bg-slate-950 p-4 text-xs leading-5 text-slate-100">
         <code>{value}</code>
       </pre>
     </div>
   )
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`
+}
+
+function createDefaultHostLabel(): string {
+  const suffix = Math.random().toString(36).slice(2, 8)
+  return `docker-host-${suffix}`
+}
+
+function isLocalhost(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1'
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback
 }

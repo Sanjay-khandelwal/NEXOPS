@@ -15,12 +15,23 @@ registration, verification, and login.
 
 3. Open the URL printed by Vite (normally `http://localhost:5173`).
 
-Vite proxies `/api` requests to `http://localhost:8081`. The registration form
-posts to `/api/v1/identity/register`. After registration, the service publishes
-the email-verification event to Kafka; delivery requires the email service's
-consumer to be running. Successful verification creates the user's default
-organization. Login returns access and refresh tokens; refresh tokens are rotated
-on session restore and logout revokes the active refresh token.
+Vite proxies identity requests to `http://localhost:8081` and agent connector
+requests to `http://localhost:8086`. Override those local development targets
+with `VITE_IDENTITY_API_TARGET` and `VITE_AGENT_CONNECTOR_API_TARGET`. Set
+`VITE_AGENT_CONNECTOR_PUBLIC_URL` to the HTTPS URL the Docker host can reach;
+the browser uses it only to generate install instructions. In production, route
+`/api/v1/identity` and `/api/v1/agents` through the HTTPS reverse proxy to their
+respective services.
+Set `VITE_DOCKER_AGENT_IMAGE` to the versioned image reference used by the
+installer. Its current default is `sanjay932/nexops:tagname`; the image tag
+must exist in Docker Hub before customers can pull it.
+
+The registration form posts to `/api/v1/identity/register`. After registration,
+the service publishes the email-verification event to Kafka; delivery requires
+the email service's consumer to be running. Successful verification creates the
+user's default organization. Login returns access and refresh tokens; refresh
+tokens are rotated on session restore and logout revokes the active refresh
+token.
 
 ## Structure
 
@@ -30,14 +41,15 @@ on session restore and logout revokes the active refresh token.
 - `src/features/auth/model`: persisted client session shape.
 - `src/features/auth/state`: login, refresh, and logout session lifecycle.
 - `src/features/auth/components`: registration, login, and route protection.
-- `src/pages/AgentInstallPage.tsx`: runtime selection and Docker host install instructions.
+- `src/pages/AgentInstallPage.tsx`: runtime selection, organization-authorized enrollment, and Docker host install instructions.
+- `src/features/agents/api`: identity organization lookup and agent connector API calls.
 - `src/components`: shared layout and reusable form controls.
 - `src/shared`: generic API utilities.
 
-The current agent setup page provides local Docker-agent installation
-instructions from a NEXOPS source checkout. The Docker agent does not yet enroll
-with the central agent connector, so it will not appear in a managed-agent
-list after installation.
+The agent setup page creates a one-use, organization-scoped token through Agent
+Connector and shows Linux Docker-host installation commands. The Docker agent
+redeems the token, persists its credential, and sends runtime health heartbeats.
+Docker Hub image publishing is still a manual release step.
 
 The browser session keeps the access and rotating refresh tokens in
 `sessionStorage`. On reload, the auth provider rotates the refresh token before

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -13,10 +14,16 @@ import (
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/application"
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/config"
 	dockerclient "github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/infrastructure/docker"
+	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/registration"
 	httptransport "github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/transport/http"
 )
 
-func Run() (runErr error) {
+func Run(version string) (runErr error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("load Docker agent configuration: %w", err)
+	}
+
 	docker, err := dockerclient.NewClient()
 	if err != nil {
 		return fmt.Errorf("create Docker client: %w", err)
@@ -30,9 +37,24 @@ func Run() (runErr error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	manager, credentials, err := registration.LoadOrEnroll(
+		ctx,
+		cfg.ManagerURL,
+		cfg.EnrollmentTokenFile,
+		cfg.StateDirectory,
+		version,
+	)
+	if err != nil {
+		return fmt.Errorf("register Docker agent: %w", err)
+	}
+	if manager != nil {
+		slog.Info("Docker agent enrolled with manager", "agent_id", credentials.AgentID)
+		go reportHeartbeats(ctx, docker, manager, *credentials, version, cfg.HeartbeatInterval)
+	}
+
 	handler := httptransport.NewRouter(docker, application.NewContainerService(docker))
 	server := &http.Server{
-		Addr:              config.ListenAddress(),
+		Addr:              cfg.ListenAddress,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -57,4 +79,38 @@ func Run() (runErr error) {
 		}
 	}
 	return nil
+}
+
+func reportHeartbeats(
+	ctx context.Context,
+	docker *dockerclient.Client,
+	manager *registration.Client,
+	credentials registration.Credentials,
+	version string,
+	interval time.Duration,
+) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		pingCtx, cancelPing := context.WithTimeout(ctx, 2*time.Second)
+		runtimeStatus := "connected"
+		if err := docker.Ping(pingCtx); err != nil {
+			runtimeStatus = "unreachable"
+			slog.Warn("Docker daemon is unreachable", "error", err)
+		}
+		cancelPing()
+
+		heartbeatCtx, cancelHeartbeat := context.WithTimeout(ctx, 5*time.Second)
+		if err := manager.Heartbeat(heartbeatCtx, credentials, version, runtimeStatus); err != nil {
+			slog.Warn("send agent heartbeat", "error", err)
+		}
+		cancelHeartbeat()
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
