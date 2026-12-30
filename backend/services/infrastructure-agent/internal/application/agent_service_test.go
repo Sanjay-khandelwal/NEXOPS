@@ -30,6 +30,21 @@ func (r *agentRepositoryStub) CreateEnrollment(
 	return nil
 }
 
+func (r *agentRepositoryStub) ReplaceEnrollment(
+	_ context.Context,
+	ownerUserID, organizationID, _ string,
+	previousTokenHash, tokenHash []byte,
+	_ time.Time,
+) error {
+	if !bytes.Equal(previousTokenHash, r.enrollmentHash) {
+		return domain.ErrEnrollmentRejected
+	}
+	r.ownerUserID = ownerUserID
+	r.organizationID = organizationID
+	r.enrollmentHash = append([]byte(nil), tokenHash...)
+	return nil
+}
+
 func (r *agentRepositoryStub) Ping(context.Context) error {
 	return nil
 }
@@ -93,6 +108,48 @@ func TestEnrollmentBindsAgentToUserAndOrganization(t *testing.T) {
 	}
 	if credential == "" || bytes.Equal(repository.credentialHash, []byte(credential)) {
 		t.Fatal("agent credential was not returned separately from its stored hash")
+	}
+}
+
+func TestReplaceEnrollmentInvalidatesPreviousToken(t *testing.T) {
+	repository := &agentRepositoryStub{}
+	service := NewAgentService(repository, 10*time.Minute, 2*time.Minute)
+
+	previousToken, _, err := service.CreateEnrollment(context.Background(), "user-1", "org-1", "docker-host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacementToken, expiresAt, err := service.ReplaceEnrollment(
+		context.Background(),
+		"user-1",
+		"org-1",
+		"docker-host",
+		previousToken,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replacementToken == previousToken {
+		t.Fatal("replacement enrollment token matches the previous token")
+	}
+	if time.Until(expiresAt) <= 0 || time.Until(expiresAt) > 10*time.Minute {
+		t.Fatalf("replacement expiry is outside 10 minutes: %s", time.Until(expiresAt))
+	}
+
+	if _, _, err := service.ReplaceEnrollment(
+		context.Background(),
+		"user-1",
+		"org-1",
+		"docker-host",
+		previousToken,
+	); !errors.Is(err, domain.ErrEnrollmentRejected) {
+		t.Fatalf("reusing previous token returned %v, want ErrEnrollmentRejected", err)
+	}
+	if _, _, err := service.Enroll(context.Background(), previousToken, "docker", "v1"); !errors.Is(err, domain.ErrEnrollmentRejected) {
+		t.Fatalf("enrolling with previous token returned %v, want ErrEnrollmentRejected", err)
+	}
+	if _, _, err := service.Enroll(context.Background(), replacementToken, "docker", "v1"); err != nil {
+		t.Fatalf("enrolling with replacement token failed: %v", err)
 	}
 }
 

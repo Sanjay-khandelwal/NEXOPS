@@ -16,6 +16,7 @@ services:
       - type: bind
         source: ${DOCKER_SOCKET_PATH:-/var/run/docker.sock}
         target: /var/run/docker.sock
+        read_only: true
     ports:
       - "127.0.0.1:8085:8085"
     read_only: true

@@ -47,6 +47,51 @@ func (r *AgentRepository) CreateEnrollment(
 	return nil
 }
 
+func (r *AgentRepository) ReplaceEnrollment(
+	ctx context.Context,
+	ownerUserID, organizationID, name string,
+	previousTokenHash, tokenHash []byte,
+	expiresAt time.Time,
+) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin enrollment replacement: %w", err)
+	}
+	defer tx.Rollback()
+
+	result, err := tx.ExecContext(ctx, `
+		DELETE FROM agent_enrollment_tokens
+		WHERE token_hash = $1
+			AND owner_user_id = $2::uuid
+			AND organization_id = $3::uuid
+			AND agent_name = $4
+			AND redeemed_at IS NULL
+	`, previousTokenHash, ownerUserID, organizationID, name)
+	if err != nil {
+		return fmt.Errorf("invalidate previous enrollment token: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("read previous enrollment result: %w", err)
+	}
+	if rows != 1 {
+		return domain.ErrEnrollmentRejected
+	}
+
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO agent_enrollment_tokens
+			(token_hash, owner_user_id, organization_id, agent_name, expires_at)
+		VALUES ($1, $2::uuid, $3::uuid, $4, $5)
+	`, tokenHash, ownerUserID, organizationID, name, expiresAt)
+	if err != nil {
+		return fmt.Errorf("store replacement enrollment token: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit enrollment replacement: %w", err)
+	}
+	return nil
+}
+
 func (r *AgentRepository) RedeemEnrollment(
 	ctx context.Context,
 	enrollmentHash, credentialHash []byte,

@@ -15,6 +15,7 @@ import (
 type AgentService interface {
 	Ping(ctx context.Context) error
 	CreateEnrollment(ctx context.Context, ownerUserID, organizationID, name string) (string, time.Time, error)
+	ReplaceEnrollment(ctx context.Context, ownerUserID, organizationID, name, previousToken string) (string, time.Time, error)
 	Enroll(ctx context.Context, token, runtime, version string) (domain.Agent, string, error)
 	Heartbeat(ctx context.Context, credential, version, runtimeStatus string) error
 	List(ctx context.Context, organizationID string) ([]domain.Agent, error)
@@ -45,6 +46,7 @@ func NewManagerRouter(service AgentService, identity UserIdentityResolver) *gin.
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 	router.POST("/api/v1/agents/enrollment-tokens", handler.requireUser(), handler.createEnrollment)
+	router.POST("/api/v1/agents/enrollment-tokens/reset", handler.requireUser(), handler.resetEnrollment)
 	router.GET("/api/v1/agents", handler.requireUser(), handler.listAgents)
 	router.DELETE("/api/v1/agents/:id", handler.requireUser(), handler.revokeAgent)
 	router.POST("/api/v1/agents/enroll", handler.enrollAgent)
@@ -104,6 +106,46 @@ func (h *ManagerHandler) createEnrollment(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"enrollment_token": token, "expires_at": expiresAt})
+}
+
+func (h *ManagerHandler) resetEnrollment(c *gin.Context) {
+	var request struct {
+		Token          string `json:"token"`
+		Name           string `json:"name"`
+		OrganizationID string `json:"organization_id"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
+		return
+	}
+	identity := userIdentity(c)
+	if request.OrganizationID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": application.ErrInvalidOrganizationID.Error()})
+		return
+	}
+	if !hasOrganization(identity, request.OrganizationID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "organization access denied"})
+		return
+	}
+
+	token, expiresAt, err := h.service.ReplaceEnrollment(
+		c.Request.Context(),
+		identity.UserID,
+		request.OrganizationID,
+		request.Name,
+		request.Token,
+	)
+	switch {
+	case errors.Is(err, application.ErrInvalidAgentName), errors.Is(err, application.ErrInvalidOrganizationID):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, domain.ErrEnrollmentRejected):
+		c.JSON(http.StatusConflict, gin.H{"error": "the current enrollment token is no longer valid"})
+	case err != nil:
+		_ = c.Error(err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not reset enrollment token"})
+	default:
+		c.JSON(http.StatusCreated, gin.H{"enrollment_token": token, "expires_at": expiresAt})
+	}
 }
 
 func (h *ManagerHandler) enrollAgent(c *gin.Context) {

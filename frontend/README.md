@@ -17,11 +17,14 @@ registration, verification, and login.
 
 Vite proxies identity requests to `http://localhost:8081` and agent connector
 requests to `http://localhost:8086`. Override those local development targets
-with `VITE_IDENTITY_API_TARGET` and `VITE_AGENT_CONNECTOR_API_TARGET`. Set
-`VITE_AGENT_CONNECTOR_PUBLIC_URL` to the HTTPS URL the Docker host can reach;
-the browser uses it only to generate install instructions. In production, route
-`/api/v1/identity` and `/api/v1/agents` through the HTTPS reverse proxy to their
-respective services.
+with `VITE_IDENTITY_API_TARGET` and `VITE_AGENT_CONNECTOR_API_TARGET`. For local
+Docker Desktop testing, set `VITE_AGENT_CONNECTOR_PUBLIC_URL` to
+`http://host.docker.internal:8086`; this HTTP address is accepted only during
+Vite development and is reachable from containers on that same Docker
+Desktop. Remote/customer installs require a public HTTPS URL. In production,
+the installer uses the current HTTPS app origin unless that variable
+overrides it, so route `/api/v1/identity` and `/api/v1/agents` through the
+HTTPS reverse proxy to their respective services.
 Set `VITE_DOCKER_AGENT_IMAGE` to the versioned image reference used by the
 installer. Its current default is `sanjay932/nexops:tagname`; the image tag
 must exist in Docker Hub before customers can pull it.
@@ -47,9 +50,11 @@ token.
 - `src/shared`: generic API utilities.
 
 The agent setup page creates a one-use, organization-scoped token through Agent
-Connector and shows Linux Docker-host installation commands. The Docker agent
-redeems the token, persists its credential, and sends runtime health heartbeats.
-Docker Hub image publishing is still a manual release step.
+Connector and provides a single Linux install command that securely prompts for
+the token, saves it, and starts the Docker agent. An unused token can be reset
+from the install step; resetting invalidates the previous token. The Docker
+agent redeems the token, persists its credential, and sends runtime health
+heartbeats. Docker image publishing is still a manual release step.
 
 The browser session keeps the access and rotating refresh tokens in
 `sessionStorage`. On reload, the auth provider rotates the refresh token before

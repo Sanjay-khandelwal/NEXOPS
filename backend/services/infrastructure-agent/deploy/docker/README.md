@@ -36,6 +36,11 @@ organization memberships. The manager refuses to issue a token for an
 organization outside that membership list. Enrollment tokens expire after ten
 minutes and can be redeemed only once.
 
+To replace an unredeemed token, the authenticated owner can call
+`POST /api/v1/agents/enrollment-tokens/reset` with the same organization,
+agent name, and current token. The manager invalidates the old token and issues
+its replacement atomically.
+
 The manager lists the user's organization agents at
 `GET /api/v1/agents?organization_id=<organization UUID>` and revokes an agent
 with `DELETE /api/v1/agents/<agent UUID>?organization_id=<organization UUID>`.

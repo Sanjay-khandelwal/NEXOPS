@@ -16,6 +16,7 @@ import (
 type AgentRepository interface {
 	Ping(ctx context.Context) error
 	CreateEnrollment(ctx context.Context, ownerUserID, organizationID, name string, tokenHash []byte, expiresAt time.Time) error
+	ReplaceEnrollment(ctx context.Context, ownerUserID, organizationID, name string, previousTokenHash, tokenHash []byte, expiresAt time.Time) error
 	RedeemEnrollment(ctx context.Context, tokenHash, credentialHash []byte, runtime, version string, now time.Time) (domain.Agent, error)
 	RecordHeartbeat(ctx context.Context, credentialHash []byte, version, runtimeStatus string, now time.Time) error
 	ListAgents(ctx context.Context, ownerUserID string) ([]domain.Agent, error)
@@ -23,11 +24,11 @@ type AgentRepository interface {
 }
 
 var (
-	ErrInvalidAgentName      = errors.New("agent name is required and must be at most 128 characters")
-	ErrInvalidOrganizationID = errors.New("organization ID is required")
-	ErrInvalidAgentRuntime   = errors.New("agent runtime is unsupported")
+	ErrInvalidAgentName          = errors.New("agent name is required and must be at most 128 characters")
+	ErrInvalidOrganizationID     = errors.New("organization ID is required")
+	ErrInvalidAgentRuntime       = errors.New("agent runtime is unsupported")
 	ErrInvalidAgentRuntimeStatus = errors.New("agent runtime status is unsupported")
-	ErrInvalidAgentVersion   = errors.New("agent version must be at most 128 characters")
+	ErrInvalidAgentVersion       = errors.New("agent version must be at most 128 characters")
 )
 
 type AgentService struct {
@@ -64,6 +65,41 @@ func (s *AgentService) CreateEnrollment(ctx context.Context, ownerUserID, organi
 	expiresAt := time.Now().UTC().Add(s.enrollmentTTL)
 	if err := s.repository.CreateEnrollment(ctx, ownerUserID, organizationID, name, tokenHash(token), expiresAt); err != nil {
 		return "", time.Time{}, fmt.Errorf("create agent enrollment: %w", err)
+	}
+	return token, expiresAt, nil
+}
+
+func (s *AgentService) ReplaceEnrollment(
+	ctx context.Context,
+	ownerUserID, organizationID, name, previousToken string,
+) (string, time.Time, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 128 {
+		return "", time.Time{}, ErrInvalidAgentName
+	}
+	if strings.TrimSpace(organizationID) == "" {
+		return "", time.Time{}, ErrInvalidOrganizationID
+	}
+	previousToken = strings.TrimSpace(previousToken)
+	if previousToken == "" {
+		return "", time.Time{}, domain.ErrEnrollmentRejected
+	}
+
+	token, err := randomToken()
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("generate enrollment token: %w", err)
+	}
+	expiresAt := time.Now().UTC().Add(s.enrollmentTTL)
+	if err := s.repository.ReplaceEnrollment(
+		ctx,
+		ownerUserID,
+		organizationID,
+		name,
+		tokenHash(previousToken),
+		tokenHash(token),
+		expiresAt,
+	); err != nil {
+		return "", time.Time{}, fmt.Errorf("replace agent enrollment: %w", err)
 	}
 	return token, expiresAt, nil
 }

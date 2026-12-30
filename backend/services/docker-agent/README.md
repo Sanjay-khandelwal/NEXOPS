@@ -61,4 +61,6 @@ curl 'http://127.0.0.1:8085/api/v1/containers?all=true'
 ```
 
 The local API is bound to host loopback only. Docker socket access grants broad
-control over the host; deploy only an image you trust.
+control over the host; deploy only an image you trust. The socket bind mount is
+read-only, but this does not restrict Docker API operations, so the connector
+image itself must also be trusted.

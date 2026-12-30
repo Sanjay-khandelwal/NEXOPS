@@ -107,6 +107,38 @@ export async function createEnrollmentToken(
   }
 }
 
+export async function replaceEnrollmentToken(
+  accessToken: string,
+  organizationId: string,
+  name: string,
+  previousToken: string,
+): Promise<EnrollmentToken> {
+  const response = await fetchWithAuth('/api/v1/agents/enrollment-tokens/reset', accessToken, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      organization_id: organizationId,
+      name,
+      token: previousToken,
+    }),
+  })
+  const payload = await readJson(response)
+  if (!response.ok) {
+    throw new Error(getErrorMessage(payload))
+  }
+  if (
+    !isRecord(payload) ||
+    typeof payload.enrollment_token !== 'string' ||
+    typeof payload.expires_at !== 'string'
+  ) {
+    throw new Error('Agent Connector returned an invalid enrollment response.')
+  }
+  return {
+    enrollment_token: payload.enrollment_token,
+    expires_at: payload.expires_at,
+  }
+}
+
 export async function listManagedAgents(
   accessToken: string,
   organizationId: string,

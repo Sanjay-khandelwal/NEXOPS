@@ -26,8 +26,13 @@ func (s identityResolverStub) Resolve(_ context.Context, token string) (domain.U
 }
 
 type agentServiceStub struct {
-	createCalled bool
-	listOrgID    string
+	createCalled  bool
+	resetCalled   bool
+	resetOwnerID  string
+	resetOrgID    string
+	resetName     string
+	resetOldToken string
+	listOrgID     string
 }
 
 func (*agentServiceStub) Ping(context.Context) error {
@@ -37,6 +42,18 @@ func (*agentServiceStub) Ping(context.Context) error {
 func (s *agentServiceStub) CreateEnrollment(context.Context, string, string, string) (string, time.Time, error) {
 	s.createCalled = true
 	return "enrollment-token", time.Now().Add(time.Minute), nil
+}
+
+func (s *agentServiceStub) ReplaceEnrollment(
+	_ context.Context,
+	ownerUserID, organizationID, name, previousToken string,
+) (string, time.Time, error) {
+	s.resetCalled = true
+	s.resetOwnerID = ownerUserID
+	s.resetOrgID = organizationID
+	s.resetName = name
+	s.resetOldToken = previousToken
+	return "replacement-token", time.Now().Add(time.Minute), nil
 }
 
 func (*agentServiceStub) Enroll(context.Context, string, string, string) (domain.Agent, string, error) {
@@ -76,6 +93,36 @@ func TestManagerRequiresOrganizationMembership(t *testing.T) {
 	}
 	if service.createCalled {
 		t.Fatal("created an enrollment for an organization the user does not belong to")
+	}
+}
+
+func TestManagerResetsEnrollmentForAuthorizedOrganization(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service := &agentServiceStub{}
+	router := NewManagerRouter(service, identityResolverStub{
+		identity: domain.UserIdentity{UserID: "user-1", OrganizationIDs: []string{"org-1"}},
+	})
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/agents/enrollment-tokens/reset", strings.NewReader(
+		`{"organization_id":"org-1","name":"docker-host","token":"old-token"}`,
+	))
+	request.Header.Set("Authorization", "Bearer access-token")
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusCreated, recorder.Body.String())
+	}
+	if !service.resetCalled ||
+		service.resetOwnerID != "user-1" ||
+		service.resetOrgID != "org-1" ||
+		service.resetName != "docker-host" ||
+		service.resetOldToken != "old-token" {
+		t.Fatalf("reset arguments = %+v", service)
+	}
+	if !strings.Contains(recorder.Body.String(), `"enrollment_token":"replacement-token"`) {
+		t.Fatalf("response does not contain replacement token: %s", recorder.Body.String())
 	}
 }
 

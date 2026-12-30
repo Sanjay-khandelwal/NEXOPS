@@ -204,7 +204,7 @@ export function WorkspacePage() {
                   <th className="pb-3 pr-4 font-semibold">Host</th>
                   <th className="pb-3 pr-4 font-semibold">Runtime</th>
                   <th className="pb-3 pr-4 font-semibold">Status</th>
-                  <th className="pb-3 pr-4 font-semibold">Docker</th>
+                  <th className="pb-3 pr-4 font-semibold">Docker connection</th>
                   <th className="pb-3 font-semibold">Last check-in</th>
                 </tr>
               </thead>
@@ -219,8 +219,8 @@ export function WorkspacePage() {
                     <td className="py-4 pr-4">
                       <AgentStatus status={agent.status} />
                     </td>
-                    <td className="py-4 pr-4 capitalize text-slate-600">
-                      {agent.runtime_status}
+                    <td className="py-4 pr-4">
+                      <DockerConnectionStatus status={agent.runtime_status} />
                     </td>
                     <td className="py-4 text-slate-600">
                       {agent.last_seen_at ? new Date(agent.last_seen_at).toLocaleString() : '—'}
@@ -248,6 +248,27 @@ function AgentStatus({ status }: { status: ManagedAgent['status'] }) {
       className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold capitalize ring-1 ring-inset ${styles[status] ?? styles.offline}`}
     >
       {status}
+    </span>
+  )
+}
+
+function DockerConnectionStatus({ status }: { status: string }) {
+  const styles: Record<string, string> = {
+    connected: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+    unreachable: 'bg-rose-50 text-rose-800 ring-rose-200',
+  }
+  const label =
+    status === 'connected'
+      ? 'Connected'
+      : status === 'unreachable'
+        ? 'Unreachable'
+        : 'Waiting for check-in'
+
+  return (
+    <span
+      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${styles[status] ?? 'bg-slate-100 text-slate-700 ring-slate-200'}`}
+    >
+      {label}
     </span>
   )
 }

@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { WorkspaceLayout } from '../components/layout/WorkspaceLayout'
 import { useAuth } from '../features/auth/state/AuthContext'
-import { createEnrollmentToken, listOrganizationIds } from '../features/agents/api/agentsApi'
+import {
+  createEnrollmentToken,
+  listOrganizationIds,
+  replaceEnrollmentToken,
+} from '../features/agents/api/agentsApi'
 
 type SetupStep = 1 | 2 | 3
 const dockerAgentImage =
@@ -15,11 +19,12 @@ export function AgentInstallPage() {
   const [organizationIds, setOrganizationIds] = useState<string[]>([])
   const [selectedOrganizationId, setSelectedOrganizationId] = useState('')
   const [agentName, setAgentName] = useState(createDefaultHostLabel)
-  const managerURL = import.meta.env.VITE_AGENT_CONNECTOR_PUBLIC_URL?.trim() ?? ''
+  const managerURL = getPublicManagerURL()
   const [enrollmentToken, setEnrollmentToken] = useState('')
   const [expiresAt, setExpiresAt] = useState('')
   const [loadingOrganizations, setLoadingOrganizations] = useState(true)
   const [creatingToken, setCreatingToken] = useState(false)
+  const [resettingToken, setResettingToken] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copyState, setCopyState] = useState<
     'idle' | 'token' | 'save' | 'install' | 'health' | 'cleanup' | 'failed'
@@ -57,11 +62,35 @@ export function AgentInstallPage() {
     }
   }, [session])
 
-  const installCommand = `export AGENT_MANAGER_URL=${shellQuote(managerURL)}
-export AGENT_ENROLLMENT_TOKEN_FILE=/etc/nexops/docker-agent/enrollment-token
-export DOCKER_SOCKET_PATH=/var/run/docker.sock
-export DOCKER_GID="$(stat -c '%g' "$DOCKER_SOCKET_PATH")"
+  const installScript = `set -e
+AGENT_MANAGER_URL=${shellQuote(managerURL)}
+AGENT_ENROLLMENT_TOKEN_FILE=/etc/nexops/docker-agent/enrollment-token
+DOCKER_SOCKET_PATH=/var/run/docker.sock
+DOCKER_GID="$(stat -c '%g' "$DOCKER_SOCKET_PATH")"
+read -r -s -p 'Paste the one-time enrollment token, then press Enter: ' AGENT_ENROLLMENT_TOKEN
+printf '\\n'
+if [ -z "$AGENT_ENROLLMENT_TOKEN" ]; then
+  printf 'Enrollment token cannot be empty.\\n' >&2
+  exit 1
+fi
+sudo install -d -o root -g 10001 -m 0750 /etc/nexops/docker-agent
+printf '%s' "$AGENT_ENROLLMENT_TOKEN" | sudo tee /etc/nexops/docker-agent/enrollment-token >/dev/null
+unset AGENT_ENROLLMENT_TOKEN
+sudo chown root:10001 /etc/nexops/docker-agent/enrollment-token
+sudo chmod 0440 /etc/nexops/docker-agent/enrollment-token
+if ! sudo test -s "$AGENT_ENROLLMENT_TOKEN_FILE"; then
+  printf 'Enrollment token file is empty after saving it.\\n' >&2
+  exit 1
+fi
 docker volume create nexops-docker-agent-state
+if docker container inspect nexops-docker-agent >/dev/null 2>&1; then
+  printf 'An existing Docker agent container was found. Replace it? [y/N] '
+  read -r replace_existing
+  case "$replace_existing" in
+    y|Y) docker rm -f nexops-docker-agent ;;
+    *) printf 'Install cancelled; existing container was left unchanged.\\n'; exit 1 ;;
+  esac
+fi
 docker run -d --name nexops-docker-agent \\
   --restart unless-stopped \\
   --user 10001:10001 \\
@@ -73,16 +102,11 @@ docker run -d --name nexops-docker-agent \\
   -e AGENT_MANAGER_URL="$AGENT_MANAGER_URL" \\
   -e AGENT_ENROLLMENT_TOKEN_FILE=/run/secrets/agent_enrollment_token \\
   -e AGENT_STATE_DIR=/var/lib/docker-agent \\
-  -v /var/run/docker.sock:/var/run/docker.sock \\
+  -v /var/run/docker.sock:/var/run/docker.sock:ro \\
   -v nexops-docker-agent-state:/var/lib/docker-agent \\
   -v "$AGENT_ENROLLMENT_TOKEN_FILE:/run/secrets/agent_enrollment_token:ro" \\
   ${shellQuote(dockerAgentImage)}`
-
-  const saveTokenCommand = `sudo install -d -o root -g 10001 -m 0750 /etc/nexops/docker-agent
-printf '%s' "$AGENT_ENROLLMENT_TOKEN" | sudo tee /etc/nexops/docker-agent/enrollment-token >/dev/null
-unset AGENT_ENROLLMENT_TOKEN
-sudo chown root:10001 /etc/nexops/docker-agent/enrollment-token
-sudo chmod 0440 /etc/nexops/docker-agent/enrollment-token`
+  const installCommand = `bash -c ${shellQuote(installScript)}`
 
   if (!session) {
     return null
@@ -116,7 +140,14 @@ sudo chmod 0440 /etc/nexops/docker-agent/enrollment-token`
       setError('Docker Connector is not configured correctly. Contact your NEXOPS administrator.')
       return
     }
-    if (isLocalhost(parsedManagerURL.hostname) || parsedManagerURL.protocol !== 'https:') {
+    const isLocalDockerDesktopURL =
+      import.meta.env.DEV &&
+      parsedManagerURL.hostname === 'host.docker.internal' &&
+      parsedManagerURL.protocol === 'http:'
+    if (
+      !isLocalDockerDesktopURL &&
+      (isLocalhost(parsedManagerURL.hostname) || parsedManagerURL.protocol !== 'https:')
+    ) {
       setError('Docker Connector is not configured for remote installation. Contact your NEXOPS administrator.')
       return
     }
@@ -139,7 +170,7 @@ sudo chmod 0440 /etc/nexops/docker-agent/enrollment-token`
   }
 
   async function copyValue(
-    label: 'token' | 'save' | 'install' | 'health' | 'cleanup',
+    label: 'token' | 'install' | 'health' | 'cleanup',
     value: string,
   ) {
     setCopyState('idle')
@@ -148,6 +179,29 @@ sudo chmod 0440 /etc/nexops/docker-agent/enrollment-token`
       setCopyState(label)
     } catch {
       setCopyState('failed')
+    }
+  }
+
+  async function handleResetToken() {
+    if (!session || !selectedOrganizationId || !enrollmentToken) {
+      return
+    }
+    setError(null)
+    setResettingToken(true)
+    try {
+      const result = await replaceEnrollmentToken(
+        session.access_token,
+        selectedOrganizationId,
+        agentName.trim(),
+        enrollmentToken,
+      )
+      setEnrollmentToken(result.enrollment_token)
+      setExpiresAt(result.expires_at)
+      setCopyState('idle')
+    } catch (resetError: unknown) {
+      setError(errorMessage(resetError, 'Could not reset the enrollment token.'))
+    } finally {
+      setResettingToken(false)
     }
   }
 
@@ -277,8 +331,9 @@ sudo chmod 0440 /etc/nexops/docker-agent/enrollment-token`
 
             {!managerURL && (
               <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                This workspace has not configured its Docker Connector endpoint yet.
-                Contact your NEXOPS administrator.
+                A public HTTPS Docker Connector URL is unavailable. Local development
+                cannot use localhost for customer installs; configure
+                VITE_AGENT_CONNECTOR_PUBLIC_URL or deploy behind the NEXOPS HTTPS domain.
               </p>
             )}
 
@@ -340,25 +395,19 @@ sudo chmod 0440 /etc/nexops/docker-agent/enrollment-token`
                 {enrollmentToken}
               </code>
             </div>
-
-            <CommandBlock
-              copied={copyState === 'token'}
-              description="Run this line by itself in the Docker server's Linux terminal. At the hidden prompt, paste the token and press Enter."
-              label="Read the token securely"
-              onCopy={() => void copyValue(
-                'token',
-                `read -r -s -p 'Paste the one-time enrollment token, then press Enter: ' AGENT_ENROLLMENT_TOKEN`,
-              )}
-              value={`read -r -s -p 'Paste the one-time enrollment token, then press Enter: ' AGENT_ENROLLMENT_TOKEN`}
-            />
-
-            <CommandBlock
-              copied={copyState === 'save'}
-              description="After the token prompt returns, run this block in the same terminal to save it with restricted permissions."
-              label="Save the token for first startup"
-              onCopy={() => void copyValue('save', saveTokenCommand)}
-              value={saveTokenCommand}
-            />
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-slate-600">
+                Resetting immediately invalidates this unused token and creates a replacement.
+              </p>
+              <button
+                className="min-h-9 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={resettingToken}
+                onClick={() => void handleResetToken()}
+                type="button"
+              >
+                {resettingToken ? 'Resetting token…' : 'Reset token'}
+              </button>
+            </div>
 
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-5 text-amber-950">
               The Docker socket grants broad control over the host. Only install
@@ -369,14 +418,14 @@ sudo chmod 0440 /etc/nexops/docker-agent/enrollment-token`
               className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-5 text-amber-950"
               role="status"
             >
-              Confirm that <code>{dockerAgentImage}</code> is available in
-              Docker Hub before running the install command.
+              Confirm that <code>{dockerAgentImage}</code> is available to this
+              Docker host before running the install command.
             </div>
 
             <CommandBlock
               copied={copyState === 'install'}
-              description="Run after saving the token. Docker pulls the published image; no source checkout is needed."
-              label="Start the Docker agent"
+              description="Copy this single command into the Linux Docker host terminal. It securely prompts for the token, saves it, and starts the agent."
+              label="Install and start the Docker agent"
               onCopy={() => void copyValue('install', installCommand)}
               value={installCommand}
             />
@@ -525,6 +574,21 @@ function shellQuote(value: string): string {
 function createDefaultHostLabel(): string {
   const suffix = Math.random().toString(36).slice(2, 8)
   return `docker-host-${suffix}`
+}
+
+function getPublicManagerURL(): string {
+  const configuredURL = import.meta.env.VITE_AGENT_CONNECTOR_PUBLIC_URL?.trim()
+  if (configuredURL) {
+    return configuredURL
+  }
+  if (
+    import.meta.env.PROD &&
+    window.location.protocol === 'https:' &&
+    !isLocalhost(window.location.hostname)
+  ) {
+    return window.location.origin
+  }
+  return ''
 }
 
 function isLocalhost(hostname: string): boolean {
