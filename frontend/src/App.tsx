@@ -8,6 +8,11 @@ import { RegistrationPage } from './pages/RegistrationPage'
 import { VerifyEmailPage } from './pages/VerifyEmailPage'
 import { AgentInstallPage } from './pages/AgentInstallPage'
 import { WorkspacePage } from './pages/WorkspacePage'
+import { WorkspaceHostsPage } from './pages/WorkspaceHostsPage'
+import { WorkspaceHostDetailPage } from './pages/WorkspaceHostDetailPage'
+import { WorkspaceContainersPage } from './pages/WorkspaceContainersPage'
+import { WorkspaceActivityPage } from './pages/WorkspaceActivityPage'
+import { InfrastructureProvider } from './features/infrastructure/state/InfrastructureContext'
 
 export default function App() {
   return (
@@ -19,7 +24,13 @@ export default function App() {
           <Route path="/register" element={<RegistrationPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route element={<ProtectedRoute />}>
-            <Route path="/workspace" element={<WorkspacePage />} />
+            <Route element={<InfrastructureProvider />}>
+              <Route path="/workspace" element={<WorkspacePage />} />
+              <Route path="/workspace/hosts" element={<WorkspaceHostsPage />} />
+              <Route path="/workspace/hosts/:agentId" element={<WorkspaceHostDetailPage />} />
+              <Route path="/workspace/containers" element={<WorkspaceContainersPage />} />
+              <Route path="/workspace/activity" element={<WorkspaceActivityPage />} />
+            </Route>
             <Route path="/workspace/agents/install" element={<AgentInstallPage />} />
           </Route>
           <Route path="*" element={<NotFoundPage />} />

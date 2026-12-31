@@ -3,15 +3,17 @@ import { Link } from 'react-router-dom'
 import { BrandMark } from '../ui/BrandMark'
 
 interface WorkspaceLayoutProps {
-  activeSection: 'overview' | 'agents'
+  activeSection: 'overview' | 'hosts' | 'containers' | 'activity' | 'agents'
   children: ReactNode
   headerActions?: ReactNode
+  contentWidth?: 'default' | 'wide'
 }
 
 export function WorkspaceLayout({
   activeSection,
   children,
   headerActions,
+  contentWidth = 'default',
 }: WorkspaceLayoutProps) {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -29,6 +31,15 @@ export function WorkspaceLayout({
             <NavLink active={activeSection === 'overview'} to="/workspace">
               Overview
             </NavLink>
+            <NavLink active={activeSection === 'hosts'} to="/workspace/hosts">
+              Hosts
+            </NavLink>
+            <NavLink active={activeSection === 'containers'} to="/workspace/containers">
+              Containers
+            </NavLink>
+            <NavLink active={activeSection === 'activity'} to="/workspace/activity">
+              Activity
+            </NavLink>
             <NavLink active={activeSection === 'agents'} to="/workspace/agents/install">
               Connectors
             </NavLink>
@@ -42,7 +53,9 @@ export function WorkspaceLayout({
         </aside>
 
         <main className="min-w-0 px-4 py-6 sm:px-8 sm:py-9 lg:px-12">
-          <div className="mx-auto w-full max-w-5xl">{children}</div>
+          <div className={`mx-auto w-full ${contentWidth === 'wide' ? 'max-w-7xl' : 'max-w-5xl'}`}>
+            {children}
+          </div>
         </main>
       </div>
     </div>
