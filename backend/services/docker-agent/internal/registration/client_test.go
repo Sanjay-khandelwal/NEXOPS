@@ -165,3 +165,48 @@ func TestHeartbeatSendsContainerEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestContainerCommandPollingAndResultReporting(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer agent-secret" {
+			t.Fatalf("authorization = %q", r.Header.Get("Authorization"))
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == commandsPath:
+			_, _ = w.Write([]byte(`{"id":"command-1","container_id":"container-1","action":"restart"}`))
+		case r.Method == http.MethodPost && r.URL.Path == commandsPath+"/command-1/result":
+			var result domain.ContainerCommandResult
+			if err := json.NewDecoder(r.Body).Decode(&result); err != nil {
+				t.Fatal(err)
+			}
+			if !result.Success {
+				t.Fatalf("command result = %+v", result)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Fatalf("unexpected command request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	manager, err := NewClient(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentials := Credentials{AgentID: "agent-1", Credential: "agent-secret"}
+	command, err := manager.PollContainerCommand(context.Background(), credentials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if command == nil || command.ID != "command-1" || command.Action != "restart" {
+		t.Fatalf("polled command = %+v", command)
+	}
+	if err := manager.CompleteContainerCommand(
+		context.Background(),
+		credentials,
+		command.ID,
+		domain.ContainerCommandResult{Success: true},
+	); err != nil {
+		t.Fatal(err)
+	}
+}

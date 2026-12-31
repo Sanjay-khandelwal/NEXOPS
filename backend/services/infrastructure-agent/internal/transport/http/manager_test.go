@@ -37,26 +37,39 @@ type agentServiceStub struct {
 	heartbeatContainers *[]domain.Container
 	heartbeatEvent      *domain.ContainerEvent
 	subscribedOrgID     string
+	createControl       bool
+	resetControl        bool
+	containerControl    bool
+	actionAgentID       string
+	actionContainerID   string
+	actionName          string
 }
 
 func (*agentServiceStub) Ping(context.Context) error {
 	return nil
 }
 
-func (s *agentServiceStub) CreateEnrollment(context.Context, string, string, string) (string, time.Time, error) {
+func (s *agentServiceStub) CreateEnrollment(
+	_ context.Context,
+	_, _, _ string,
+	containerControlEnabled bool,
+) (string, time.Time, error) {
 	s.createCalled = true
+	s.createControl = containerControlEnabled
 	return "enrollment-token", time.Now().Add(time.Minute), nil
 }
 
 func (s *agentServiceStub) ReplaceEnrollment(
 	_ context.Context,
 	ownerUserID, organizationID, name, previousToken string,
+	containerControlEnabled bool,
 ) (string, time.Time, error) {
 	s.resetCalled = true
 	s.resetOwnerID = ownerUserID
 	s.resetOrgID = organizationID
 	s.resetName = name
 	s.resetOldToken = previousToken
+	s.resetControl = containerControlEnabled
 	return "replacement-token", time.Now().Add(time.Minute), nil
 }
 
@@ -88,6 +101,38 @@ func (s *agentServiceStub) SubscribeContainerEvents(string) (<-chan domain.Conta
 func (s *agentServiceStub) List(_ context.Context, organizationID string) ([]domain.Agent, error) {
 	s.listOrgID = organizationID
 	return []domain.Agent{}, nil
+}
+
+func (s *agentServiceStub) SetContainerControlEnabled(
+	_ context.Context,
+	_, _ string,
+	enabled bool,
+) (bool, error) {
+	s.containerControl = enabled
+	return true, nil
+}
+
+func (s *agentServiceStub) ExecuteContainerAction(
+	_ context.Context,
+	_, agentID, containerID, action string,
+) error {
+	s.actionAgentID = agentID
+	s.actionContainerID = containerID
+	s.actionName = action
+	return nil
+}
+
+func (*agentServiceStub) NextContainerCommand(context.Context, string) (*domain.ContainerCommand, error) {
+	return nil, nil
+}
+
+func (*agentServiceStub) CompleteContainerCommand(
+	context.Context,
+	string,
+	string,
+	domain.ContainerCommandResult,
+) error {
+	return nil
 }
 
 func (*agentServiceStub) Revoke(context.Context, string, string) (bool, error) {
@@ -170,6 +215,53 @@ func TestManagerAcceptsHeartbeatContainerInventory(t *testing.T) {
 		len(*service.heartbeatContainers) != 1 ||
 		(*service.heartbeatContainers)[0].Name != "web" {
 		t.Fatalf("heartbeat containers = %+v", service.heartbeatContainers)
+	}
+}
+
+func TestManagerAcceptsContainerControlActionForOrganizationMember(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service := &agentServiceStub{}
+	router := NewManagerRouter(service, identityResolverStub{
+		identity: domain.UserIdentity{UserID: "user-1", OrganizationIDs: []string{"org-1"}},
+	})
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/agents/agent-1/containers/container-1/actions?organization_id=org-1",
+		strings.NewReader(`{"action":"restart"}`),
+	)
+	request.Header.Set("Authorization", "Bearer access-token")
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK ||
+		service.actionAgentID != "agent-1" ||
+		service.actionContainerID != "container-1" ||
+		service.actionName != "restart" {
+		t.Fatalf("status=%d action=%+v body=%s", recorder.Code, service, recorder.Body.String())
+	}
+}
+
+func TestManagerRejectsContainerControlOutsideOrganization(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service := &agentServiceStub{}
+	router := NewManagerRouter(service, identityResolverStub{
+		identity: domain.UserIdentity{UserID: "user-1", OrganizationIDs: []string{"org-1"}},
+	})
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/agents/agent-1/containers/container-1/actions?organization_id=org-2",
+		strings.NewReader(`{"action":"remove"}`),
+	)
+	request.Header.Set("Authorization", "Bearer access-token")
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusForbidden || service.actionName != "" {
+		t.Fatalf("status=%d action=%+v body=%s", recorder.Code, service, recorder.Body.String())
 	}
 }
 

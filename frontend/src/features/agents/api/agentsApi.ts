@@ -15,6 +15,7 @@ export interface ManagedAgent {
   created_at: string
   containers?: ManagedContainer[]
   container_inventory_at?: string
+  container_control_enabled: boolean
 }
 
 export interface ManagedContainerEvent {
@@ -87,6 +88,7 @@ function isManagedAgent(value: unknown): value is ManagedAgent {
     typeof value.version === 'string' &&
     typeof value.status === 'string' &&
     typeof value.created_at === 'string' &&
+    typeof value.container_control_enabled === 'boolean' &&
     (value.containers === undefined ||
       (Array.isArray(value.containers) && value.containers.every(isManagedContainer))) &&
     (value.container_inventory_at === undefined ||
@@ -242,11 +244,16 @@ export async function createEnrollmentToken(
   accessToken: string,
   organizationId: string,
   name: string,
+  containerControlEnabled: boolean,
 ): Promise<EnrollmentToken> {
   const response = await fetchWithAuth('/api/v1/agents/enrollment-tokens', accessToken, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ organization_id: organizationId, name }),
+    body: JSON.stringify({
+      organization_id: organizationId,
+      name,
+      container_control_enabled: containerControlEnabled,
+    }),
   })
   const payload = await readJson(response)
   if (!response.ok) {
@@ -270,6 +277,7 @@ export async function replaceEnrollmentToken(
   organizationId: string,
   name: string,
   previousToken: string,
+  containerControlEnabled: boolean,
 ): Promise<EnrollmentToken> {
   const response = await fetchWithAuth('/api/v1/agents/enrollment-tokens/reset', accessToken, {
     method: 'POST',
@@ -278,6 +286,7 @@ export async function replaceEnrollmentToken(
       organization_id: organizationId,
       name,
       token: previousToken,
+      container_control_enabled: containerControlEnabled,
     }),
   })
   const payload = await readJson(response)
@@ -294,6 +303,55 @@ export async function replaceEnrollmentToken(
   return {
     enrollment_token: payload.enrollment_token,
     expires_at: payload.expires_at,
+  }
+}
+
+export async function setAgentContainerControlEnabled(
+  accessToken: string,
+  organizationId: string,
+  agentId: string,
+  enabled: boolean,
+): Promise<void> {
+  const response = await fetchWithAuth(
+    `/api/v1/agents/${encodeURIComponent(agentId)}/container-control?organization_id=${encodeURIComponent(organizationId)}`,
+    accessToken,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    },
+  )
+  const payload = await readJson(response)
+  if (!response.ok) {
+    throw new Error(getErrorMessage(payload))
+  }
+  if (!isRecord(payload) || payload.enabled !== enabled) {
+    throw new Error('Agent Connector returned an invalid container permission response.')
+  }
+}
+
+export async function executeManagedContainerAction(
+  accessToken: string,
+  organizationId: string,
+  agentId: string,
+  containerId: string,
+  action: string,
+): Promise<void> {
+  const response = await fetchWithAuth(
+    `/api/v1/agents/${encodeURIComponent(agentId)}/containers/${encodeURIComponent(containerId)}/actions?organization_id=${encodeURIComponent(organizationId)}`,
+    accessToken,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    },
+  )
+  const payload = await readJson(response)
+  if (!response.ok) {
+    throw new Error(getErrorMessage(payload))
+  }
+  if (!isRecord(payload) || payload.success !== true) {
+    throw new Error('Agent Connector returned an invalid container action response.')
   }
 }
 

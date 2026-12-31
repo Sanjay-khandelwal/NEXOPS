@@ -3,6 +3,7 @@ import { Outlet } from 'react-router-dom'
 import {
   listManagedAgents,
   listOrganizationIds,
+  setAgentContainerControlEnabled,
   type ManagedAgent,
   type ManagedContainerEvent,
   watchManagedAgentEvents,
@@ -46,6 +47,28 @@ export function InfrastructureProvider() {
     setError(null)
     setSelectedOrganizationId(organizationId)
   }, [])
+
+  const updateContainerControl = useCallback(
+    async (agentId: string, enabled: boolean) => {
+      if (!session || !selectedOrganizationId) {
+        throw new Error('Select an organization before changing agent permissions.')
+      }
+      await setAgentContainerControlEnabled(
+        session.access_token,
+        selectedOrganizationId,
+        agentId,
+        enabled,
+      )
+      setAgents((current) =>
+        current.map((agent) =>
+          agent.id === agentId
+            ? { ...agent, container_control_enabled: enabled }
+            : agent,
+        ),
+      )
+    },
+    [selectedOrganizationId, session],
+  )
 
   useEffect(() => {
     if (!session) {
@@ -186,6 +209,7 @@ export function InfrastructureProvider() {
     selectedOrganizationId,
     selectOrganization,
     agents,
+    setContainerControlEnabled: updateContainerControl,
     isLoading:
       loadingOrganizations ||
       Boolean(selectedOrganizationId && agentsOrganizationId !== selectedOrganizationId && !agentsLoadFailed),

@@ -29,6 +29,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	migrations := []string{
 		"migrations/001_agent_registry.sql",
 		"migrations/002_agent_container_inventory.sql",
+		"migrations/003_agent_container_control.sql",
 	}
 	for index, name := range migrations {
 		version := index + 1

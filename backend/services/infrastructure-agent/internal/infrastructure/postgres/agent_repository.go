@@ -28,6 +28,7 @@ func (r *AgentRepository) CreateEnrollment(
 	ownerUserID, organizationID, name string,
 	tokenHash []byte,
 	expiresAt time.Time,
+	containerControlEnabled bool,
 ) error {
 	_, err := r.db.ExecContext(ctx, `
 		DELETE FROM agent_enrollment_tokens
@@ -39,9 +40,9 @@ func (r *AgentRepository) CreateEnrollment(
 
 	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO agent_enrollment_tokens
-			(token_hash, owner_user_id, organization_id, agent_name, expires_at)
-		VALUES ($1, $2::uuid, $3::uuid, $4, $5)
-	`, tokenHash, ownerUserID, organizationID, name, expiresAt)
+			(token_hash, owner_user_id, organization_id, agent_name, expires_at, container_control_enabled)
+		VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6)
+	`, tokenHash, ownerUserID, organizationID, name, expiresAt, containerControlEnabled)
 	if err != nil {
 		return fmt.Errorf("store enrollment token: %w", err)
 	}
@@ -53,6 +54,7 @@ func (r *AgentRepository) ReplaceEnrollment(
 	ownerUserID, organizationID, name string,
 	previousTokenHash, tokenHash []byte,
 	expiresAt time.Time,
+	containerControlEnabled bool,
 ) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -81,9 +83,9 @@ func (r *AgentRepository) ReplaceEnrollment(
 
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO agent_enrollment_tokens
-			(token_hash, owner_user_id, organization_id, agent_name, expires_at)
-		VALUES ($1, $2::uuid, $3::uuid, $4, $5)
-	`, tokenHash, ownerUserID, organizationID, name, expiresAt)
+			(token_hash, owner_user_id, organization_id, agent_name, expires_at, container_control_enabled)
+		VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6)
+	`, tokenHash, ownerUserID, organizationID, name, expiresAt, containerControlEnabled)
 	if err != nil {
 		return fmt.Errorf("store replacement enrollment token: %w", err)
 	}
@@ -106,12 +108,13 @@ func (r *AgentRepository) RedeemEnrollment(
 	defer tx.Rollback()
 
 	var ownerUserID, organizationID, name string
+	var containerControlEnabled bool
 	err = tx.QueryRowContext(ctx, `
 		UPDATE agent_enrollment_tokens
 		SET redeemed_at = $2
 		WHERE token_hash = $1 AND redeemed_at IS NULL AND expires_at > $2
-		RETURNING owner_user_id::text, organization_id::text, agent_name
-	`, enrollmentHash, now).Scan(&ownerUserID, &organizationID, &name)
+		RETURNING owner_user_id::text, organization_id::text, agent_name, container_control_enabled
+	`, enrollmentHash, now).Scan(&ownerUserID, &organizationID, &name, &containerControlEnabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Agent{}, domain.ErrEnrollmentRejected
 	}
@@ -122,10 +125,10 @@ func (r *AgentRepository) RedeemEnrollment(
 	var agent domain.Agent
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO managed_agents
-			(owner_user_id, organization_id, name, runtime, version, credential_hash, created_at)
-		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7)
-		RETURNING id::text, organization_id::text, owner_user_id::text, name, runtime, version, created_at
-	`, ownerUserID, organizationID, name, runtime, version, credentialHash, now).Scan(
+			(owner_user_id, organization_id, name, runtime, version, credential_hash, created_at, container_control_enabled)
+		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8)
+		RETURNING id::text, organization_id::text, owner_user_id::text, name, runtime, version, created_at, container_control_enabled
+	`, ownerUserID, organizationID, name, runtime, version, credentialHash, now, containerControlEnabled).Scan(
 		&agent.ID,
 		&agent.OrganizationID,
 		&agent.CreatedByUserID,
@@ -133,6 +136,7 @@ func (r *AgentRepository) RedeemEnrollment(
 		&agent.Runtime,
 		&agent.Version,
 		&agent.CreatedAt,
+		&agent.ContainerControlEnabled,
 	)
 	if err != nil {
 		return domain.Agent{}, fmt.Errorf("create managed agent: %w", err)
@@ -190,7 +194,7 @@ func (r *AgentRepository) ListAgents(ctx context.Context, organizationID string)
 		SELECT
 			id::text, organization_id::text, owner_user_id::text, name, runtime,
 			runtime_status, version, last_seen_at, created_at, revoked_at,
-			container_inventory, container_inventory_at
+			container_inventory, container_inventory_at, container_control_enabled
 		FROM managed_agents
 		WHERE organization_id = $1::uuid
 		ORDER BY created_at DESC
@@ -219,6 +223,7 @@ func (r *AgentRepository) ListAgents(ctx context.Context, organizationID string)
 			&revokedAt,
 			&containerInventory,
 			&containerInventoryAt,
+			&agent.ContainerControlEnabled,
 		); err != nil {
 			return nil, fmt.Errorf("scan managed agent: %w", err)
 		}
@@ -246,6 +251,49 @@ func (r *AgentRepository) ListAgents(ctx context.Context, organizationID string)
 		return nil, fmt.Errorf("iterate managed agents: %w", err)
 	}
 	return agents, nil
+}
+
+func (r *AgentRepository) SetContainerControlEnabled(
+	ctx context.Context,
+	organizationID, agentID string,
+	enabled bool,
+) (bool, error) {
+	result, err := r.db.ExecContext(ctx, `
+		UPDATE managed_agents
+		SET container_control_enabled = $3
+		WHERE id::text = $1 AND organization_id = $2::uuid AND revoked_at IS NULL
+	`, agentID, organizationID, enabled)
+	if err != nil {
+		return false, fmt.Errorf("update agent container control permission: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("read container control permission update result: %w", err)
+	}
+	return rows > 0, nil
+}
+
+func (r *AgentRepository) ResolveAgentCredential(
+	ctx context.Context,
+	credentialHash []byte,
+) (domain.AgentCredential, error) {
+	var credential domain.AgentCredential
+	err := r.db.QueryRowContext(ctx, `
+		SELECT id::text, organization_id::text, container_control_enabled
+		FROM managed_agents
+		WHERE credential_hash = $1 AND revoked_at IS NULL
+	`, credentialHash).Scan(
+		&credential.AgentID,
+		&credential.OrganizationID,
+		&credential.ContainerControlEnabled,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.AgentCredential{}, domain.ErrAgentCredentialRejected
+		}
+		return domain.AgentCredential{}, fmt.Errorf("resolve agent credential: %w", err)
+	}
+	return credential, nil
 }
 
 func (r *AgentRepository) RevokeAgent(ctx context.Context, organizationID, agentID string, now time.Time) (bool, error) {

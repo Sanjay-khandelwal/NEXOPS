@@ -28,6 +28,17 @@ type ContainerEvent struct {
 	OccurredAt    time.Time `json:"occurred_at"`
 }
 
+type ContainerCommand struct {
+	ID          string `json:"id"`
+	ContainerID string `json:"container_id"`
+	Action      string `json:"action"`
+}
+
+type ContainerCommandResult struct {
+	Success bool   `json:"success"`
+	Message string `json:"message,omitempty"`
+}
+
 type ContainerMetrics struct {
 	SampledAt *time.Time      `json:"sampled_at,omitempty"`
 	CPU       *CPUMetrics     `json:"cpu,omitempty"`

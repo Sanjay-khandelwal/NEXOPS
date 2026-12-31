@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ManagedAgent, ManagedContainer, ManagedContainerPort } from '../../agents/api/agentsApi'
+import { ContainerLifecycleActions } from './ContainerLifecycleActions'
 import { formatBytes } from '../metrics'
 
 export function ContainerInventoryTable({
@@ -64,7 +65,7 @@ export function ContainerInventoryTable({
         </p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1420px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[1580px] border-collapse text-left text-sm">
             <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-3">Container</th>
@@ -77,6 +78,7 @@ export function ContainerInventoryTable({
                 <th className="px-4 py-3">Ports</th>
                 <th className="px-4 py-3">Network RX / TX</th>
                 <th className="px-4 py-3">Last started / restarts</th>
+                <th className="px-4 py-3">Lifecycle</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -160,6 +162,9 @@ export function ContainerInventoryTable({
                   <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600">
                     <p>{formatStartedAt(container.started_at)}</p>
                     <p className="mt-1 text-slate-400">{container.restart_count ?? '—'} restarts</p>
+                  </td>
+                  <td className="px-4 py-3">
+                    <ContainerLifecycleActions agent={agent} container={container} />
                   </td>
                 </tr>
               ))}

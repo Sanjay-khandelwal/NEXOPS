@@ -18,8 +18,8 @@ import (
 
 type AgentRepository interface {
 	Ping(ctx context.Context) error
-	CreateEnrollment(ctx context.Context, ownerUserID, organizationID, name string, tokenHash []byte, expiresAt time.Time) error
-	ReplaceEnrollment(ctx context.Context, ownerUserID, organizationID, name string, previousTokenHash, tokenHash []byte, expiresAt time.Time) error
+	CreateEnrollment(ctx context.Context, ownerUserID, organizationID, name string, tokenHash []byte, expiresAt time.Time, containerControlEnabled bool) error
+	ReplaceEnrollment(ctx context.Context, ownerUserID, organizationID, name string, previousTokenHash, tokenHash []byte, expiresAt time.Time, containerControlEnabled bool) error
 	RedeemEnrollment(ctx context.Context, tokenHash, credentialHash []byte, runtime, version string, now time.Time) (domain.Agent, error)
 	RecordHeartbeatWithInventory(
 		ctx context.Context,
@@ -30,6 +30,8 @@ type AgentRepository interface {
 	) (domain.HeartbeatIdentity, error)
 	ListAgents(ctx context.Context, ownerUserID string) ([]domain.Agent, error)
 	RevokeAgent(ctx context.Context, ownerUserID, agentID string, now time.Time) (bool, error)
+	SetContainerControlEnabled(ctx context.Context, organizationID, agentID string, enabled bool) (bool, error)
+	ResolveAgentCredential(ctx context.Context, credentialHash []byte) (domain.AgentCredential, error)
 }
 
 var (
@@ -52,6 +54,10 @@ type AgentService struct {
 	subscriberMu     sync.Mutex
 	subscribers      map[string]map[chan struct{}]struct{}
 	eventSubscribers map[string]map[chan domain.ContainerEvent]struct{}
+	commandMu        sync.Mutex
+	commandQueues    map[string][]domain.ContainerCommand
+	commandWakeups   map[string]chan struct{}
+	pendingCommands  map[string]pendingContainerCommand
 }
 
 func NewAgentService(repository AgentRepository, enrollmentTTL, heartbeatTimeout time.Duration) *AgentService {
@@ -61,6 +67,9 @@ func NewAgentService(repository AgentRepository, enrollmentTTL, heartbeatTimeout
 		heartbeatTimeout: heartbeatTimeout,
 		subscribers:      make(map[string]map[chan struct{}]struct{}),
 		eventSubscribers: make(map[string]map[chan domain.ContainerEvent]struct{}),
+		commandQueues:    make(map[string][]domain.ContainerCommand),
+		commandWakeups:   make(map[string]chan struct{}),
+		pendingCommands:  make(map[string]pendingContainerCommand),
 	}
 }
 
@@ -68,7 +77,11 @@ func (s *AgentService) Ping(ctx context.Context) error {
 	return s.repository.Ping(ctx)
 }
 
-func (s *AgentService) CreateEnrollment(ctx context.Context, ownerUserID, organizationID, name string) (string, time.Time, error) {
+func (s *AgentService) CreateEnrollment(
+	ctx context.Context,
+	ownerUserID, organizationID, name string,
+	containerControlEnabled bool,
+) (string, time.Time, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 128 {
 		return "", time.Time{}, ErrInvalidAgentName
@@ -82,7 +95,15 @@ func (s *AgentService) CreateEnrollment(ctx context.Context, ownerUserID, organi
 		return "", time.Time{}, fmt.Errorf("generate enrollment token: %w", err)
 	}
 	expiresAt := time.Now().UTC().Add(s.enrollmentTTL)
-	if err := s.repository.CreateEnrollment(ctx, ownerUserID, organizationID, name, tokenHash(token), expiresAt); err != nil {
+	if err := s.repository.CreateEnrollment(
+		ctx,
+		ownerUserID,
+		organizationID,
+		name,
+		tokenHash(token),
+		expiresAt,
+		containerControlEnabled,
+	); err != nil {
 		return "", time.Time{}, fmt.Errorf("create agent enrollment: %w", err)
 	}
 	return token, expiresAt, nil
@@ -91,6 +112,7 @@ func (s *AgentService) CreateEnrollment(ctx context.Context, ownerUserID, organi
 func (s *AgentService) ReplaceEnrollment(
 	ctx context.Context,
 	ownerUserID, organizationID, name, previousToken string,
+	containerControlEnabled bool,
 ) (string, time.Time, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 128 {
@@ -117,6 +139,7 @@ func (s *AgentService) ReplaceEnrollment(
 		tokenHash(previousToken),
 		tokenHash(token),
 		expiresAt,
+		containerControlEnabled,
 	); err != nil {
 		return "", time.Time{}, fmt.Errorf("replace agent enrollment: %w", err)
 	}
@@ -396,6 +419,9 @@ func (s *AgentService) Revoke(ctx context.Context, organizationID, agentID strin
 	revoked, err := s.repository.RevokeAgent(ctx, organizationID, agentID, time.Now().UTC())
 	if err != nil {
 		return false, fmt.Errorf("revoke agent: %w", err)
+	}
+	if revoked {
+		s.cancelContainerCommands(agentID)
 	}
 	return revoked, nil
 }

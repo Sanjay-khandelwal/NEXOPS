@@ -18,6 +18,7 @@ type agentRepositoryStub struct {
 	organizationID      string
 	agent               domain.Agent
 	heartbeatContainers []domain.Container
+	containerCredential domain.AgentCredential
 }
 
 func (r *agentRepositoryStub) CreateEnrollment(
@@ -25,10 +26,12 @@ func (r *agentRepositoryStub) CreateEnrollment(
 	ownerUserID, organizationID, _ string,
 	tokenHash []byte,
 	_ time.Time,
+	containerControlEnabled bool,
 ) error {
 	r.ownerUserID = ownerUserID
 	r.organizationID = organizationID
 	r.enrollmentHash = append([]byte(nil), tokenHash...)
+	r.agent.ContainerControlEnabled = containerControlEnabled
 	return nil
 }
 
@@ -37,6 +40,7 @@ func (r *agentRepositoryStub) ReplaceEnrollment(
 	ownerUserID, organizationID, _ string,
 	previousTokenHash, tokenHash []byte,
 	_ time.Time,
+	containerControlEnabled bool,
 ) error {
 	if !bytes.Equal(previousTokenHash, r.enrollmentHash) {
 		return domain.ErrEnrollmentRejected
@@ -44,6 +48,7 @@ func (r *agentRepositoryStub) ReplaceEnrollment(
 	r.ownerUserID = ownerUserID
 	r.organizationID = organizationID
 	r.enrollmentHash = append([]byte(nil), tokenHash...)
+	r.agent.ContainerControlEnabled = containerControlEnabled
 	return nil
 }
 
@@ -85,6 +90,22 @@ func (r *agentRepositoryStub) RevokeAgent(context.Context, string, string, time.
 	return true, nil
 }
 
+func (r *agentRepositoryStub) SetContainerControlEnabled(
+	_ context.Context,
+	_, _ string,
+	enabled bool,
+) (bool, error) {
+	r.agent.ContainerControlEnabled = enabled
+	return true, nil
+}
+
+func (r *agentRepositoryStub) ResolveAgentCredential(context.Context, []byte) (domain.AgentCredential, error) {
+	if r.containerCredential.AgentID == "" {
+		return domain.AgentCredential{}, domain.ErrAgentCredentialRejected
+	}
+	return r.containerCredential, nil
+}
+
 func TestEnrollmentBindsAgentToUserAndOrganization(t *testing.T) {
 	repository := &agentRepositoryStub{
 		agent: domain.Agent{
@@ -96,7 +117,7 @@ func TestEnrollmentBindsAgentToUserAndOrganization(t *testing.T) {
 	}
 	service := NewAgentService(repository, 10*time.Minute, 2*time.Minute)
 
-	enrollmentToken, expiresAt, err := service.CreateEnrollment(context.Background(), "user-1", "org-1", "docker-host")
+	enrollmentToken, expiresAt, err := service.CreateEnrollment(context.Background(), "user-1", "org-1", "docker-host", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +135,9 @@ func TestEnrollmentBindsAgentToUserAndOrganization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if agent.OrganizationID != "org-1" || agent.CreatedByUserID != "user-1" {
+	if agent.OrganizationID != "org-1" ||
+		agent.CreatedByUserID != "user-1" ||
+		!agent.ContainerControlEnabled {
 		t.Fatalf("enrolled agent lost owner association: %+v", agent)
 	}
 	if credential == "" || bytes.Equal(repository.credentialHash, []byte(credential)) {
@@ -126,7 +149,7 @@ func TestReplaceEnrollmentInvalidatesPreviousToken(t *testing.T) {
 	repository := &agentRepositoryStub{}
 	service := NewAgentService(repository, 10*time.Minute, 2*time.Minute)
 
-	previousToken, _, err := service.CreateEnrollment(context.Background(), "user-1", "org-1", "docker-host")
+	previousToken, _, err := service.CreateEnrollment(context.Background(), "user-1", "org-1", "docker-host", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +159,7 @@ func TestReplaceEnrollmentInvalidatesPreviousToken(t *testing.T) {
 		"org-1",
 		"docker-host",
 		previousToken,
+		false,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -153,6 +177,7 @@ func TestReplaceEnrollmentInvalidatesPreviousToken(t *testing.T) {
 		"org-1",
 		"docker-host",
 		previousToken,
+		false,
 	); !errors.Is(err, domain.ErrEnrollmentRejected) {
 		t.Fatalf("reusing previous token returned %v, want ErrEnrollmentRejected", err)
 	}
@@ -166,7 +191,7 @@ func TestReplaceEnrollmentInvalidatesPreviousToken(t *testing.T) {
 
 func TestCreateEnrollmentRequiresOrganization(t *testing.T) {
 	service := NewAgentService(&agentRepositoryStub{}, time.Minute, time.Minute)
-	_, _, err := service.CreateEnrollment(context.Background(), "user-1", "", "docker-host")
+	_, _, err := service.CreateEnrollment(context.Background(), "user-1", "", "docker-host", false)
 	if !errors.Is(err, ErrInvalidOrganizationID) {
 		t.Fatalf("error = %v, want ErrInvalidOrganizationID", err)
 	}
@@ -283,6 +308,81 @@ func TestHeartbeatRejectsInvalidContainerEvent(t *testing.T) {
 	err := service.Heartbeat(context.Background(), "credential", "v1", "connected", nil, event)
 	if !errors.Is(err, ErrInvalidContainerEvent) {
 		t.Fatalf("error = %v, want ErrInvalidContainerEvent", err)
+	}
+}
+
+func TestContainerActionRequiresEnabledOnlineAgentAndReturnsResult(t *testing.T) {
+	lastSeen := time.Now().UTC()
+	repository := &agentRepositoryStub{
+		organizationID: "org-1",
+		agent: domain.Agent{
+			ID:                      "agent-1",
+			OrganizationID:          "org-1",
+			RuntimeStatus:           "connected",
+			ContainerControlEnabled: true,
+			LastSeenAt:              &lastSeen,
+			Containers:              []domain.Container{{ID: "container-1", State: "running"}},
+		},
+		containerCredential: domain.AgentCredential{
+			AgentID:                 "agent-1",
+			OrganizationID:          "org-1",
+			ContainerControlEnabled: true,
+		},
+	}
+	service := NewAgentService(repository, time.Minute, time.Minute)
+	actionResult := make(chan error, 1)
+	go func() {
+		actionResult <- service.ExecuteContainerAction(
+			context.Background(),
+			"org-1",
+			"agent-1",
+			"container-1",
+			"restart",
+		)
+	}()
+
+	command, err := service.NextContainerCommand(context.Background(), "agent-credential")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if command == nil || command.ContainerID != "container-1" || command.Action != "restart" {
+		t.Fatalf("container command = %+v", command)
+	}
+	if err := service.CompleteContainerCommand(
+		context.Background(),
+		"agent-credential",
+		command.ID,
+		domain.ContainerCommandResult{Success: true},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-actionResult; err != nil {
+		t.Fatalf("container action failed: %v", err)
+	}
+}
+
+func TestContainerActionRejectsDisabledPermission(t *testing.T) {
+	lastSeen := time.Now().UTC()
+	repository := &agentRepositoryStub{
+		organizationID: "org-1",
+		agent: domain.Agent{
+			ID:             "agent-1",
+			OrganizationID: "org-1",
+			RuntimeStatus:  "connected",
+			LastSeenAt:     &lastSeen,
+			Containers:     []domain.Container{{ID: "container-1"}},
+		},
+	}
+	service := NewAgentService(repository, time.Minute, time.Minute)
+	err := service.ExecuteContainerAction(
+		context.Background(),
+		"org-1",
+		"agent-1",
+		"container-1",
+		"remove",
+	)
+	if !errors.Is(err, ErrContainerControlDisabled) {
+		t.Fatalf("error = %v, want ErrContainerControlDisabled", err)
 	}
 }
 

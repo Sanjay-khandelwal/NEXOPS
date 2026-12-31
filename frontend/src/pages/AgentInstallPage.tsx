@@ -19,6 +19,7 @@ export function AgentInstallPage() {
   const [organizationIds, setOrganizationIds] = useState<string[]>([])
   const [selectedOrganizationId, setSelectedOrganizationId] = useState('')
   const [agentName, setAgentName] = useState(createDefaultHostLabel)
+  const [containerControlEnabled, setContainerControlEnabled] = useState(true)
   const managerURL = getPublicManagerURL()
   const [enrollmentToken, setEnrollmentToken] = useState('')
   const [expiresAt, setExpiresAt] = useState('')
@@ -160,6 +161,7 @@ docker run -d --name nexops-docker-agent \\
         session.access_token,
         selectedOrganizationId,
         trimmedName,
+        containerControlEnabled,
       )
       setEnrollmentToken(result.enrollment_token)
       setExpiresAt(result.expires_at)
@@ -196,6 +198,7 @@ docker run -d --name nexops-docker-agent \\
         selectedOrganizationId,
         agentName.trim(),
         enrollmentToken,
+        containerControlEnabled,
       )
       setEnrollmentToken(result.enrollment_token)
       setExpiresAt(result.expires_at)
@@ -331,6 +334,26 @@ docker run -d --name nexops-docker-agent \\
               </span>
             </label>
 
+            <label className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
+              <input
+                checked={containerControlEnabled}
+                className="mt-1 size-4 accent-cyan-800"
+                onChange={(event) => setContainerControlEnabled(event.target.checked)}
+                type="checkbox"
+              />
+              <span>
+                <span className="block text-sm font-semibold text-slate-900">
+                  Allow container lifecycle control
+                </span>
+                <span className="mt-1 block text-xs leading-5 text-slate-700">
+                  Enabled by default for new agents. All members of this organization can
+                  start, stop, restart, pause, resume, kill, or remove containers on this
+                  host. Removing a container does not remove its volumes. Uncheck to keep
+                  this host inventory-only.
+                </span>
+              </span>
+            </label>
+
             {!managerURL && (
               <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                 A public HTTPS Docker Connector URL is unavailable. Local development
@@ -412,8 +435,10 @@ docker run -d --name nexops-docker-agent \\
             </div>
 
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-5 text-amber-950">
-              The Docker socket grants broad control over the host. Only install
-              this agent on a server you administer and trust.
+              The Docker socket grants broad control over the host. The permission above
+              gates Manager-issued lifecycle commands; the socket itself is not a
+              read-only Docker API. Only install this agent on a server you administer
+              and trust.
             </div>
 
             <div

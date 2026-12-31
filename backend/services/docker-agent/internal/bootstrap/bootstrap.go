@@ -70,6 +70,7 @@ func Run(version string) (runErr error) {
 	if manager != nil {
 		slog.Info("Docker agent enrolled with manager", "agent_id", agentID)
 		go reportHeartbeats(ctx, docker, manager, *credentials, version, cfg.HeartbeatInterval)
+		go reportContainerCommands(ctx, docker, manager, *credentials)
 	}
 	if manager != nil || containerMetrics != nil {
 		reportCredentials := registration.Credentials{}

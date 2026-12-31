@@ -3,6 +3,7 @@ import { WorkspaceLayout } from '../../components/layout/WorkspaceLayout'
 import { WorkspaceHeaderActions } from '../../components/layout/WorkspaceHeaderActions'
 import type { ManagedAgent } from '../../features/agents/api/agentsApi'
 import { ActivityTimeline } from '../../features/infrastructure/components/ActivityTimeline'
+import { ContainerControlPermission } from '../../features/infrastructure/components/ContainerControlPermission'
 import { ContainerInventoryTable } from '../../features/infrastructure/components/ContainerInventoryTable'
 import { DockerConnectionBadge, AgentStatusBadge, MetricCard, SectionHeading } from '../../features/infrastructure/components/InfrastructureMetrics'
 import { InfrastructurePageHeader } from '../../features/infrastructure/components/InfrastructurePageHeader'
@@ -13,7 +14,13 @@ import { useInfrastructure } from '../../features/infrastructure/state/Infrastru
 
 export function WorkspaceHostDetailPage() {
   const { agentId } = useParams()
-  const { agents, isLoading, selectedOrganizationId, activity } = useInfrastructure()
+  const {
+    agents,
+    isLoading,
+    selectedOrganizationId,
+    activity,
+    setContainerControlEnabled,
+  } = useInfrastructure()
   const agent = agents.find((item) => item.id === agentId)
 
   return (
@@ -43,7 +50,11 @@ export function WorkspaceHostDetailPage() {
         ) : !agent ? (
           <EmptyState title="Host not found" description="This host may have been removed or may belong to another organization." />
         ) : (
-          <HostDetail agent={agent} activity={activity.filter((event) => event.agentId === agent.id)} />
+          <HostDetail
+            agent={agent}
+            activity={activity.filter((event) => event.agentId === agent.id)}
+            onContainerControlChange={(enabled) => setContainerControlEnabled(agent.id, enabled)}
+          />
         )}
       </div>
     </WorkspaceLayout>
@@ -53,9 +64,11 @@ export function WorkspaceHostDetailPage() {
 function HostDetail({
   agent,
   activity,
+  onContainerControlChange,
 }: {
   agent: ManagedAgent
   activity: InfrastructureActivity[]
+  onContainerControlChange: (enabled: boolean) => Promise<void>
 }) {
   const metrics = getAgentMetrics(agent)
   const containerRows = (agent.containers ?? []).map((container) => ({ agent, container }))
@@ -100,6 +113,10 @@ function HostDetail({
         />
         <MetricCard label="Agent version" value={agent.version || '—'} detail={`Runtime: ${agent.runtime}`} />
       </section>
+      <ContainerControlPermission
+        enabled={agent.container_control_enabled}
+        onChange={onContainerControlChange}
+      />
       <section className="space-y-4">
         <SectionHeading
           title="Containers on this host"

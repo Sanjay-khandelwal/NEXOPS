@@ -14,8 +14,8 @@ import (
 
 type AgentService interface {
 	Ping(ctx context.Context) error
-	CreateEnrollment(ctx context.Context, ownerUserID, organizationID, name string) (string, time.Time, error)
-	ReplaceEnrollment(ctx context.Context, ownerUserID, organizationID, name, previousToken string) (string, time.Time, error)
+	CreateEnrollment(ctx context.Context, ownerUserID, organizationID, name string, containerControlEnabled bool) (string, time.Time, error)
+	ReplaceEnrollment(ctx context.Context, ownerUserID, organizationID, name, previousToken string, containerControlEnabled bool) (string, time.Time, error)
 	Enroll(ctx context.Context, token, runtime, version string) (domain.Agent, string, error)
 	Heartbeat(
 		ctx context.Context,
@@ -27,6 +27,10 @@ type AgentService interface {
 	SubscribeContainerEvents(organizationID string) (<-chan domain.ContainerEvent, func())
 	List(ctx context.Context, organizationID string) ([]domain.Agent, error)
 	Revoke(ctx context.Context, organizationID, agentID string) (bool, error)
+	SetContainerControlEnabled(ctx context.Context, organizationID, agentID string, enabled bool) (bool, error)
+	ExecuteContainerAction(ctx context.Context, organizationID, agentID, containerID, action string) error
+	NextContainerCommand(ctx context.Context, credential string) (*domain.ContainerCommand, error)
+	CompleteContainerCommand(ctx context.Context, credential, commandID string, result domain.ContainerCommandResult) error
 }
 
 type UserIdentityResolver interface {
@@ -56,9 +60,13 @@ func NewManagerRouter(service AgentService, identity UserIdentityResolver) *gin.
 	router.POST("/api/v1/agents/enrollment-tokens/reset", handler.requireUser(), handler.resetEnrollment)
 	router.GET("/api/v1/agents", handler.requireUser(), handler.listAgents)
 	router.GET("/api/v1/agents/events", handler.requireUser(), handler.streamInventory)
+	router.PATCH("/api/v1/agents/:id/container-control", handler.requireUser(), handler.setContainerControl)
+	router.POST("/api/v1/agents/:id/containers/:container_id/actions", handler.requireUser(), handler.containerAction)
 	router.DELETE("/api/v1/agents/:id", handler.requireUser(), handler.revokeAgent)
 	router.POST("/api/v1/agents/enroll", handler.enrollAgent)
 	router.POST("/api/v1/agents/heartbeat", handler.heartbeat)
+	router.GET("/api/v1/agents/commands", handler.pollContainerCommand)
+	router.POST("/api/v1/agents/commands/:command_id/result", handler.completeContainerCommand)
 	return router
 }
 
@@ -82,8 +90,9 @@ func (h *ManagerHandler) requireUser() gin.HandlerFunc {
 
 func (h *ManagerHandler) createEnrollment(c *gin.Context) {
 	var request struct {
-		Name           string `json:"name"`
-		OrganizationID string `json:"organization_id"`
+		Name                    string `json:"name"`
+		OrganizationID          string `json:"organization_id"`
+		ContainerControlEnabled bool   `json:"container_control_enabled"`
 	}
 	if err := c.ShouldBindJSON(&request); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
@@ -99,7 +108,13 @@ func (h *ManagerHandler) createEnrollment(c *gin.Context) {
 		return
 	}
 
-	token, expiresAt, err := h.service.CreateEnrollment(c.Request.Context(), identity.UserID, request.OrganizationID, request.Name)
+	token, expiresAt, err := h.service.CreateEnrollment(
+		c.Request.Context(),
+		identity.UserID,
+		request.OrganizationID,
+		request.Name,
+		request.ContainerControlEnabled,
+	)
 	if errors.Is(err, application.ErrInvalidAgentName) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -118,9 +133,10 @@ func (h *ManagerHandler) createEnrollment(c *gin.Context) {
 
 func (h *ManagerHandler) resetEnrollment(c *gin.Context) {
 	var request struct {
-		Token          string `json:"token"`
-		Name           string `json:"name"`
-		OrganizationID string `json:"organization_id"`
+		Token                   string `json:"token"`
+		Name                    string `json:"name"`
+		OrganizationID          string `json:"organization_id"`
+		ContainerControlEnabled bool   `json:"container_control_enabled"`
 	}
 	if err := c.ShouldBindJSON(&request); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
@@ -142,6 +158,7 @@ func (h *ManagerHandler) resetEnrollment(c *gin.Context) {
 		request.OrganizationID,
 		request.Name,
 		request.Token,
+		request.ContainerControlEnabled,
 	)
 	switch {
 	case errors.Is(err, application.ErrInvalidAgentName), errors.Is(err, application.ErrInvalidOrganizationID):

@@ -12,6 +12,21 @@ containers. The database stores the latest inventory snapshot; live activity is
 session-only and is not retained as event history. The agent does not send
 environment variables, logs, or container contents.
 
+## Container lifecycle control
+
+The install flow includes an organization-scoped permission checkbox, enabled
+by default for new agents. When enabled, organization members can issue
+start/stop/restart/pause/resume/kill/remove actions from the NEXOPS container
+table. Existing hosts can change the permission from their host details page.
+The Manager validates the permission and organization membership, then sends
+commands over the agent's authenticated outbound connection. Removal preserves
+Docker volumes. Replacing an image or recreating a container is not part of
+these lifecycle actions.
+
+The Docker socket grants the agent broad host control regardless of the socket
+mount's `:ro` flag; the permission is enforced by the Manager command path, not
+by Docker's socket file permissions.
+
 CPU metrics are collected from Docker Engine's stats API and emitted as
 OpenTelemetry metrics when `OTEL_EXPORTER_OTLP_ENDPOINT` or
 `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` is configured. The agent uses OTLP over
