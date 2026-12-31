@@ -28,13 +28,23 @@ POST /api/v1/agents/enrollment-tokens
 Authorization: Bearer <NEXOPS access token>
 Content-Type: application/json
 
-{"organization_id":"<organization UUID>","name":"prod-docker-host-01"}
+{"organization_id":"<organization UUID>","name":"prod-docker-host-01","container_control_enabled":true}
 ```
 
 The identity service validates the access token and returns the user's active
 organization memberships. The manager refuses to issue a token for an
 organization outside that membership list. Enrollment tokens expire after ten
 minutes and can be redeemed only once.
+
+The install UI enables `container_control_enabled` by default for new agents.
+When enabled, organization members can issue start, stop, restart, pause,
+resume, kill, and remove actions from the dashboard. Existing agents can have
+the capability changed with
+`PATCH /api/v1/agents/<agent UUID>/container-control?organization_id=<organization UUID>`
+and `{"enabled":true}` or `{"enabled":false}`. The manager enforces the
+capability and organization membership before queueing a command for the
+authenticated agent. Removing a container keeps its Docker volumes; image
+replacement/recreation is not supported by these actions.
 
 To replace an unredeemed token, the authenticated owner can call
 `POST /api/v1/agents/enrollment-tokens/reset` with the same organization,
@@ -54,4 +64,6 @@ resource samples are grouped under `metrics.cpu`, `metrics.memory`, and
 `metrics.network`; CPU includes utilization, user/system CPU time, configured
 limits, and throttling where the Docker Engine reports them. Inventory is
 returned only through the authenticated organization-scoped agent list.
-Environment variables, logs, and container contents are not collected.
+Live Docker activity is streamed to connected dashboard sessions and is not
+stored as event history. Environment variables, logs, and container contents
+are not collected.

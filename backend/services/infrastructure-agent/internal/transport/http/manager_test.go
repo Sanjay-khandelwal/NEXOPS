@@ -265,6 +265,28 @@ func TestManagerRejectsContainerControlOutsideOrganization(t *testing.T) {
 	}
 }
 
+func TestManagerUpdatesContainerControlPermission(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service := &agentServiceStub{}
+	router := NewManagerRouter(service, identityResolverStub{
+		identity: domain.UserIdentity{UserID: "user-1", OrganizationIDs: []string{"org-1"}},
+	})
+	request := httptest.NewRequest(
+		http.MethodPatch,
+		"/api/v1/agents/agent-1/container-control?organization_id=org-1",
+		strings.NewReader(`{"enabled":false}`),
+	)
+	request.Header.Set("Authorization", "Bearer access-token")
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK || service.containerControl {
+		t.Fatalf("status=%d permission=%t body=%s", recorder.Code, service.containerControl, recorder.Body.String())
+	}
+}
+
 func TestManagerAcceptsDockerContainerEvent(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	service := &agentServiceStub{}
