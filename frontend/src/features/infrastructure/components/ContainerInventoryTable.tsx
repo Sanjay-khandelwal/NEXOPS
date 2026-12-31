@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ManagedAgent, ManagedContainer, ManagedContainerPort } from '../../agents/api/agentsApi'
 import { ContainerLifecycleActions } from './ContainerLifecycleActions'
+import { ContainerLogsPanel } from './ContainerLogsPanel'
 import { formatBytes } from '../metrics'
 
 export function ContainerInventoryTable({
@@ -65,7 +66,7 @@ export function ContainerInventoryTable({
         </p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1580px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[1740px] border-collapse text-left text-sm">
             <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-3">Container</th>
@@ -77,7 +78,9 @@ export function ContainerInventoryTable({
                 <th className="px-4 py-3">Memory</th>
                 <th className="px-4 py-3">Ports</th>
                 <th className="px-4 py-3">Network RX / TX</th>
+                <th className="px-4 py-3">Disk I/O</th>
                 <th className="px-4 py-3">Last started / restarts</th>
+                <th className="px-4 py-3">Logs</th>
                 <th className="px-4 py-3">Lifecycle</th>
               </tr>
             </thead>
@@ -101,6 +104,17 @@ export function ContainerInventoryTable({
                       {container.state || 'unknown'}
                     </span>
                     <p className="mt-1 max-w-40 text-xs text-slate-500">{container.status}</p>
+                    {container.health_status && (
+                      <p className={`mt-1 text-xs font-medium ${
+                        container.health_status === 'healthy'
+                          ? 'text-emerald-700'
+                          : container.health_status === 'unhealthy'
+                            ? 'text-rose-700'
+                            : 'text-amber-700'
+                      }`}>
+                        Health: {container.health_status}
+                      </p>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums text-slate-700">
                     {container.metrics?.cpu?.sampled
@@ -155,13 +169,55 @@ export function ContainerInventoryTable({
                     )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-slate-600">
-                    {container.metrics?.network
-                      ? `${formatBytes(container.metrics.network.received_bytes)} / ${formatBytes(container.metrics.network.sent_bytes)}`
-                      : '—'}
+                    {container.metrics?.network && container.metrics.network.available !== false ? (
+                      <>
+                        <p>
+                          RX/TX bytes: {formatBytes(container.metrics.network.received_bytes)} / {formatBytes(container.metrics.network.sent_bytes)}
+                        </p>
+                        <p className="mt-1">
+                          Packets: {container.metrics.network.received_packets ?? '—'} / {container.metrics.network.sent_packets ?? '—'}
+                        </p>
+                        <p className="mt-1">
+                          Errors: {container.metrics.network.received_errors ?? '—'} / {container.metrics.network.sent_errors ?? '—'}
+                          {' · '}Dropped: {container.metrics.network.received_dropped ?? '—'} / {container.metrics.network.sent_dropped ?? '—'}
+                        </p>
+                        {(container.metrics.network.interfaces ?? []).length > 0 && (
+                          <details className="mt-2">
+                            <summary className="cursor-pointer text-cyan-800">Per-interface</summary>
+                            <div className="mt-1 space-y-1">
+                              {container.metrics.network.interfaces?.map((network) => (
+                                <p key={network.name}>
+                                  {network.name}: RX {formatBytes(network.received_bytes)} / TX {formatBytes(network.sent_bytes)}
+                                </p>
+                              ))}
+                            </div>
+                          </details>
+                        )}
+                      </>
+                    ) : 'Not reported'}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-slate-600">
+                    {container.metrics?.disk_io?.available ? (
+                      <>
+                        <p>
+                          Read: {formatBytes(container.metrics.disk_io.read_bytes)}
+                          {' · '}Write: {formatBytes(container.metrics.disk_io.write_bytes)}
+                        </p>
+                        <p className="mt-1 text-slate-400">
+                          {container.metrics.disk_io.operations_available
+                            ? `${container.metrics.disk_io.read_operations.toLocaleString()} reads · ${container.metrics.disk_io.write_operations.toLocaleString()} writes`
+                            : 'Operation counts not reported'}
+                        </p>
+                        <p className="mt-1 text-[11px] text-slate-400">Cumulative since container start</p>
+                      </>
+                    ) : 'Not reported'}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600">
                     <p>{formatStartedAt(container.started_at)}</p>
                     <p className="mt-1 text-slate-400">{container.restart_count ?? '—'} restarts</p>
+                  </td>
+                  <td className="px-4 py-3">
+                    <ContainerLogsPanel agent={agent} container={container} />
                   </td>
                   <td className="px-4 py-3">
                     <ContainerLifecycleActions agent={agent} container={container} />

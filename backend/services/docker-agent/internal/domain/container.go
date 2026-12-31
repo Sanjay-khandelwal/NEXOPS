@@ -15,6 +15,7 @@ type Container struct {
 	Image        string            `json:"image"`
 	State        string            `json:"state"`
 	Status       string            `json:"status"`
+	HealthStatus string            `json:"health_status,omitempty"`
 	Ports        []ContainerPort   `json:"ports,omitempty"`
 	StartedAt    string            `json:"started_at,omitempty"`
 	RestartCount *int              `json:"restart_count,omitempty"`
@@ -32,11 +33,13 @@ type ContainerCommand struct {
 	ID          string `json:"id"`
 	ContainerID string `json:"container_id"`
 	Action      string `json:"action"`
+	Tail        int    `json:"tail,omitempty"`
 }
 
 type ContainerCommandResult struct {
 	Success bool   `json:"success"`
 	Message string `json:"message,omitempty"`
+	Output  string `json:"output,omitempty"`
 }
 
 type ContainerMetrics struct {
@@ -44,6 +47,7 @@ type ContainerMetrics struct {
 	CPU       *CPUMetrics     `json:"cpu,omitempty"`
 	Memory    *MemoryMetrics  `json:"memory,omitempty"`
 	Network   *NetworkMetrics `json:"network,omitempty"`
+	DiskIO    *DiskIOMetrics  `json:"disk_io,omitempty"`
 }
 
 type CPUMetrics struct {
@@ -67,6 +71,35 @@ type MemoryMetrics struct {
 }
 
 type NetworkMetrics struct {
-	ReceivedBytes uint64 `json:"received_bytes"`
-	SentBytes     uint64 `json:"sent_bytes"`
+	Available        bool                          `json:"available"`
+	ReceivedBytes    uint64                        `json:"received_bytes"`
+	SentBytes        uint64                        `json:"sent_bytes"`
+	ReceivedPackets  uint64                        `json:"received_packets"`
+	SentPackets      uint64                        `json:"sent_packets"`
+	ReceivedErrors   uint64                        `json:"received_errors"`
+	SentErrors       uint64                        `json:"sent_errors"`
+	ReceivedDropped  uint64                        `json:"received_dropped"`
+	SentDropped      uint64                        `json:"sent_dropped"`
+	Interfaces       []NetworkInterfaceMetrics    `json:"interfaces,omitempty"`
+}
+
+type NetworkInterfaceMetrics struct {
+	Name            string `json:"name"`
+	ReceivedBytes   uint64 `json:"received_bytes"`
+	SentBytes       uint64 `json:"sent_bytes"`
+	ReceivedPackets uint64 `json:"received_packets"`
+	SentPackets     uint64 `json:"sent_packets"`
+	ReceivedErrors  uint64 `json:"received_errors"`
+	SentErrors      uint64 `json:"sent_errors"`
+	ReceivedDropped uint64 `json:"received_dropped"`
+	SentDropped     uint64 `json:"sent_dropped"`
+}
+
+type DiskIOMetrics struct {
+	Available       bool   `json:"available"`
+	OperationsAvailable bool `json:"operations_available"`
+	ReadBytes       uint64 `json:"read_bytes"`
+	WriteBytes      uint64 `json:"write_bytes"`
+	ReadOperations  uint64 `json:"read_operations"`
+	WriteOperations uint64 `json:"write_operations"`
 }

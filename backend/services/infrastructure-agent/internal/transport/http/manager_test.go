@@ -43,6 +43,7 @@ type agentServiceStub struct {
 	actionAgentID       string
 	actionContainerID   string
 	actionName          string
+	containerLogs       string
 }
 
 func (*agentServiceStub) Ping(context.Context) error {
@@ -120,6 +121,13 @@ func (s *agentServiceStub) ExecuteContainerAction(
 	s.actionContainerID = containerID
 	s.actionName = action
 	return nil
+}
+
+func (s *agentServiceStub) FetchContainerLogs(
+	_ context.Context,
+	_, _, _ string,
+) (string, error) {
+	return s.containerLogs, nil
 }
 
 func (*agentServiceStub) NextContainerCommand(context.Context, string) (*domain.ContainerCommand, error) {
@@ -262,6 +270,50 @@ func TestManagerRejectsContainerControlOutsideOrganization(t *testing.T) {
 
 	if recorder.Code != http.StatusForbidden || service.actionName != "" {
 		t.Fatalf("status=%d action=%+v body=%s", recorder.Code, service, recorder.Body.String())
+	}
+}
+
+func TestManagerReturnsContainerLogsForOrganizationMember(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service := &agentServiceStub{containerLogs: "[stdout]\nserver started"}
+	router := NewManagerRouter(service, identityResolverStub{
+		identity: domain.UserIdentity{UserID: "user-1", OrganizationIDs: []string{"org-1"}},
+	})
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/api/v1/agents/agent-1/containers/container-1/logs?organization_id=org-1",
+		nil,
+	)
+	request.Header.Set("Authorization", "Bearer access-token")
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK ||
+		!strings.Contains(recorder.Body.String(), `"logs":"[stdout]\nserver started"`) ||
+		!strings.Contains(recorder.Body.String(), `"tail":100`) {
+		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestManagerRejectsContainerLogsOutsideOrganization(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service := &agentServiceStub{}
+	router := NewManagerRouter(service, identityResolverStub{
+		identity: domain.UserIdentity{UserID: "user-1", OrganizationIDs: []string{"org-1"}},
+	})
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/api/v1/agents/agent-1/containers/container-1/logs?organization_id=org-2",
+		nil,
+	)
+	request.Header.Set("Authorization", "Bearer access-token")
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }
 

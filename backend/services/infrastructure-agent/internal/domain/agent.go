@@ -51,9 +51,11 @@ type ContainerCommand struct {
 	ID          string `json:"id"`
 	ContainerID string `json:"container_id"`
 	Action      string `json:"action"`
+	Tail        int    `json:"tail,omitempty"`
 }
 
 type ContainerCommandResult struct {
 	Success bool   `json:"success"`
 	Message string `json:"message,omitempty"`
+	Output  string `json:"output,omitempty"`
 }

@@ -32,6 +32,7 @@ export interface ManagedContainer {
   image: string
   state: string
   status: string
+  health_status?: string
   ports?: ManagedContainerPort[] | null
   started_at?: string
   restart_count?: number
@@ -52,10 +53,40 @@ export interface ManagedContainerMetrics {
     usage_bytes: number
     limit_bytes: number
   } | null
-  network?: {
-    received_bytes: number
-    sent_bytes: number
+  network?: ManagedContainerNetworkMetrics | null
+  disk_io?: {
+    available: boolean
+    operations_available: boolean
+    read_bytes: number
+    write_bytes: number
+    read_operations: number
+    write_operations: number
   } | null
+}
+
+export interface ManagedContainerNetworkMetrics {
+  available?: boolean
+  received_bytes: number
+  sent_bytes: number
+  received_packets?: number
+  sent_packets?: number
+  received_errors?: number
+  sent_errors?: number
+  received_dropped?: number
+  sent_dropped?: number
+  interfaces?: ManagedContainerNetworkInterface[]
+}
+
+export interface ManagedContainerNetworkInterface {
+  name: string
+  received_bytes: number
+  sent_bytes: number
+  received_packets: number
+  sent_packets: number
+  received_errors: number
+  sent_errors: number
+  received_dropped: number
+  sent_dropped: number
 }
 
 export interface ManagedContainerCPUMetrics {
@@ -116,6 +147,7 @@ function isManagedContainer(value: unknown): value is ManagedContainer {
     typeof value.image === 'string' &&
     typeof value.state === 'string' &&
     typeof value.status === 'string' &&
+    (value.health_status === undefined || typeof value.health_status === 'string') &&
     (value.ports === undefined ||
       value.ports === null ||
       (Array.isArray(value.ports) && value.ports.every(isManagedContainerPort))) &&
@@ -139,9 +171,48 @@ function isManagedContainerMetrics(value: unknown): value is ManagedContainerMet
         isNonNegativeNumber(value.memory.limit_bytes))) &&
     (value.network === undefined ||
       value.network === null ||
-      (isRecord(value.network) &&
-        isNonNegativeNumber(value.network.received_bytes) &&
-        isNonNegativeNumber(value.network.sent_bytes)))
+      isManagedContainerNetworkMetrics(value.network)) &&
+    (value.disk_io === undefined ||
+      value.disk_io === null ||
+      (isRecord(value.disk_io) &&
+        typeof value.disk_io.available === 'boolean' &&
+        typeof value.disk_io.operations_available === 'boolean' &&
+        isNonNegativeNumber(value.disk_io.read_bytes) &&
+        isNonNegativeNumber(value.disk_io.write_bytes) &&
+        isNonNegativeNumber(value.disk_io.read_operations) &&
+        isNonNegativeNumber(value.disk_io.write_operations)))
+  )
+}
+
+function isManagedContainerNetworkMetrics(value: unknown): value is ManagedContainerNetworkMetrics {
+  return (
+    isRecord(value) &&
+    (value.available === undefined || typeof value.available === 'boolean') &&
+    isNonNegativeNumber(value.received_bytes) &&
+    isNonNegativeNumber(value.sent_bytes) &&
+    optionalNonNegativeNumber(value.received_packets) &&
+    optionalNonNegativeNumber(value.sent_packets) &&
+    optionalNonNegativeNumber(value.received_errors) &&
+    optionalNonNegativeNumber(value.sent_errors) &&
+    optionalNonNegativeNumber(value.received_dropped) &&
+    optionalNonNegativeNumber(value.sent_dropped) &&
+    (value.interfaces === undefined ||
+      (Array.isArray(value.interfaces) && value.interfaces.every(isManagedContainerNetworkInterface)))
+  )
+}
+
+function isManagedContainerNetworkInterface(value: unknown): value is ManagedContainerNetworkInterface {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    isNonNegativeNumber(value.received_bytes) &&
+    isNonNegativeNumber(value.sent_bytes) &&
+    isNonNegativeNumber(value.received_packets) &&
+    isNonNegativeNumber(value.sent_packets) &&
+    isNonNegativeNumber(value.received_errors) &&
+    isNonNegativeNumber(value.sent_errors) &&
+    isNonNegativeNumber(value.received_dropped) &&
+    isNonNegativeNumber(value.sent_dropped)
   )
 }
 
@@ -353,6 +424,26 @@ export async function executeManagedContainerAction(
   if (!isRecord(payload) || payload.success !== true) {
     throw new Error('Agent Connector returned an invalid container action response.')
   }
+}
+
+export async function getManagedContainerLogs(
+  accessToken: string,
+  organizationId: string,
+  agentId: string,
+  containerId: string,
+): Promise<string> {
+  const response = await fetchWithAuth(
+    `/api/v1/agents/${encodeURIComponent(agentId)}/containers/${encodeURIComponent(containerId)}/logs?organization_id=${encodeURIComponent(organizationId)}`,
+    accessToken,
+  )
+  const payload = await readJson(response)
+  if (!response.ok) {
+    throw new Error(getErrorMessage(payload))
+  }
+  if (!isRecord(payload) || typeof payload.logs !== 'string' || payload.tail !== 100) {
+    throw new Error('Agent Connector returned an invalid container logs response.')
+  }
+  return payload.logs
 }
 
 export async function listManagedAgents(

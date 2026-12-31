@@ -21,6 +21,7 @@ var (
 )
 
 const maxQueuedContainerCommands = 64
+const maxContainerCommandOutputBytes = 64 * 1024
 
 type pendingContainerCommand struct {
 	agentID string
@@ -49,9 +50,51 @@ func (s *AgentService) ExecuteContainerAction(
 	if !validContainerAction(action) {
 		return ErrInvalidContainerAction
 	}
-	agents, err := s.List(ctx, organizationID)
+	if err := s.validateContainerTarget(ctx, organizationID, agentID, containerID, true); err != nil {
+		return err
+	}
+	result, err := s.queueContainerCommand(ctx, agentID, domain.ContainerCommand{
+		ContainerID: containerID,
+		Action:      action,
+	})
 	if err != nil {
 		return err
+	}
+	if !result.Success {
+		return containerCommandError(result.Message)
+	}
+	return nil
+}
+
+func (s *AgentService) FetchContainerLogs(
+	ctx context.Context,
+	organizationID, agentID, containerID string,
+) (string, error) {
+	if err := s.validateContainerTarget(ctx, organizationID, agentID, containerID, false); err != nil {
+		return "", err
+	}
+	result, err := s.queueContainerCommand(ctx, agentID, domain.ContainerCommand{
+		ContainerID: containerID,
+		Action:      "logs",
+		Tail:        100,
+	})
+	if err != nil {
+		return "", err
+	}
+	if !result.Success {
+		return "", containerCommandError(result.Message)
+	}
+	return result.Output, nil
+}
+
+func (s *AgentService) validateContainerTarget(
+	ctx context.Context,
+	organizationID, agentID, containerID string,
+	requireControl bool,
+) error {
+	agents, err := s.List(ctx, organizationID)
+	if err != nil {
+		return fmt.Errorf("list agents before container command: %w", err)
 	}
 	var selected *domain.Agent
 	for index := range agents {
@@ -63,7 +106,7 @@ func (s *AgentService) ExecuteContainerAction(
 	if selected == nil || selected.Status == "revoked" {
 		return ErrContainerAgentNotFound
 	}
-	if !selected.ContainerControlEnabled {
+	if requireControl && !selected.ContainerControlEnabled {
 		return ErrContainerControlDisabled
 	}
 	if selected.Status != "online" || selected.RuntimeStatus != "connected" {
@@ -79,18 +122,25 @@ func (s *AgentService) ExecuteContainerAction(
 	if !containerFound {
 		return ErrContainerNotFound
 	}
+	return nil
+}
 
+func (s *AgentService) queueContainerCommand(
+	ctx context.Context,
+	agentID string,
+	command domain.ContainerCommand,
+) (domain.ContainerCommandResult, error) {
 	commandID, err := randomToken()
 	if err != nil {
-		return fmt.Errorf("generate container command ID: %w", err)
+		return domain.ContainerCommandResult{}, fmt.Errorf("generate container command ID: %w", err)
 	}
-	command := domain.ContainerCommand{ID: commandID, ContainerID: containerID, Action: action}
+	command.ID = commandID
 	result := make(chan domain.ContainerCommandResult, 1)
 
 	s.commandMu.Lock()
 	if len(s.commandQueues[agentID]) >= maxQueuedContainerCommands {
 		s.commandMu.Unlock()
-		return ErrContainerCommandQueueFull
+		return domain.ContainerCommandResult{}, ErrContainerCommandQueueFull
 	}
 	s.pendingCommands[commandID] = pendingContainerCommand{agentID: agentID, result: result}
 	s.commandQueues[agentID] = append(s.commandQueues[agentID], command)
@@ -103,16 +153,10 @@ func (s *AgentService) ExecuteContainerAction(
 
 	select {
 	case response := <-result:
-		if !response.Success {
-			if response.Message == "" {
-				response.Message = "The agent could not complete the container action."
-			}
-			return errors.New(response.Message)
-		}
-		return nil
+		return response, nil
 	case <-ctx.Done():
 		s.cancelContainerCommand(agentID, commandID)
-		return ctx.Err()
+		return domain.ContainerCommandResult{}, ctx.Err()
 	}
 }
 
@@ -130,18 +174,22 @@ func (s *AgentService) NextContainerCommand(
 		if err != nil {
 			return nil, err
 		}
-		if !agent.ContainerControlEnabled {
-			return nil, nil
-		}
-
 		s.commandMu.Lock()
 		queue := s.commandQueues[agent.AgentID]
-		if len(queue) > 0 {
-			command := queue[0]
-			if len(queue) == 1 {
+		commandIndex := -1
+		for index, command := range queue {
+			if agent.ContainerControlEnabled || command.Action == "logs" {
+				commandIndex = index
+				break
+			}
+		}
+		if commandIndex >= 0 {
+			command := queue[commandIndex]
+			queue = append(queue[:commandIndex], queue[commandIndex+1:]...)
+			if len(queue) == 0 {
 				delete(s.commandQueues, agent.AgentID)
 			} else {
-				s.commandQueues[agent.AgentID] = queue[1:]
+				s.commandQueues[agent.AgentID] = queue
 			}
 			s.commandMu.Unlock()
 			return &command, nil
@@ -166,7 +214,7 @@ func (s *AgentService) CompleteContainerCommand(
 	if credential == "" {
 		return domain.ErrAgentCredentialRejected
 	}
-	if len(result.Message) > 512 {
+	if len(result.Message) > 512 || len(result.Output) > maxContainerCommandOutputBytes {
 		return ErrInvalidContainerCommandResult
 	}
 	agent, err := s.repository.ResolveAgentCredential(ctx, tokenHash(credential))
@@ -243,4 +291,11 @@ func validContainerAction(action string) bool {
 	default:
 		return false
 	}
+}
+
+func containerCommandError(message string) error {
+	if message == "" {
+		return errors.New("the agent could not complete the container request")
+	}
+	return errors.New(message)
 }

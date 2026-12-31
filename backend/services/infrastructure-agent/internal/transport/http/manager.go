@@ -29,6 +29,7 @@ type AgentService interface {
 	Revoke(ctx context.Context, organizationID, agentID string) (bool, error)
 	SetContainerControlEnabled(ctx context.Context, organizationID, agentID string, enabled bool) (bool, error)
 	ExecuteContainerAction(ctx context.Context, organizationID, agentID, containerID, action string) error
+	FetchContainerLogs(ctx context.Context, organizationID, agentID, containerID string) (string, error)
 	NextContainerCommand(ctx context.Context, credential string) (*domain.ContainerCommand, error)
 	CompleteContainerCommand(ctx context.Context, credential, commandID string, result domain.ContainerCommandResult) error
 }
@@ -62,6 +63,7 @@ func NewManagerRouter(service AgentService, identity UserIdentityResolver) *gin.
 	router.GET("/api/v1/agents/events", handler.requireUser(), handler.streamInventory)
 	router.PATCH("/api/v1/agents/:id/container-control", handler.requireUser(), handler.setContainerControl)
 	router.POST("/api/v1/agents/:id/containers/:container_id/actions", handler.requireUser(), handler.containerAction)
+	router.GET("/api/v1/agents/:id/containers/:container_id/logs", handler.requireUser(), handler.containerLogs)
 	router.DELETE("/api/v1/agents/:id", handler.requireUser(), handler.revokeAgent)
 	router.POST("/api/v1/agents/enroll", handler.enrollAgent)
 	router.POST("/api/v1/agents/heartbeat", handler.heartbeat)

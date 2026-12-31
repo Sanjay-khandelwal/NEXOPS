@@ -386,6 +386,60 @@ func TestContainerActionRejectsDisabledPermission(t *testing.T) {
 	}
 }
 
+func TestContainerLogsAreAvailableWithoutLifecyclePermission(t *testing.T) {
+	lastSeen := time.Now().UTC()
+	repository := &agentRepositoryStub{
+		organizationID: "org-1",
+		agent: domain.Agent{
+			ID:             "agent-1",
+			OrganizationID: "org-1",
+			RuntimeStatus:  "connected",
+			LastSeenAt:     &lastSeen,
+			Containers:     []domain.Container{{ID: "container-1"}},
+		},
+		containerCredential: domain.AgentCredential{
+			AgentID: "agent-1",
+		},
+	}
+	service := NewAgentService(repository, time.Minute, time.Minute)
+	logResult := make(chan struct {
+		logs string
+		err  error
+	}, 1)
+	go func() {
+		logs, err := service.FetchContainerLogs(
+			context.Background(),
+			"org-1",
+			"agent-1",
+			"container-1",
+		)
+		logResult <- struct {
+			logs string
+			err  error
+		}{logs: logs, err: err}
+	}()
+
+	command, err := service.NextContainerCommand(context.Background(), "agent-credential")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if command == nil || command.Action != "logs" || command.Tail != 100 {
+		t.Fatalf("container log command = %+v", command)
+	}
+	if err := service.CompleteContainerCommand(
+		context.Background(),
+		"agent-credential",
+		command.ID,
+		domain.ContainerCommandResult{Success: true, Output: "recent logs"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	result := <-logResult
+	if result.err != nil || result.logs != "recent logs" {
+		t.Fatalf("logs=%q error=%v", result.logs, result.err)
+	}
+}
+
 func TestHeartbeatRejectsInvalidContainerPort(t *testing.T) {
 	service := NewAgentService(&agentRepositoryStub{}, time.Minute, time.Minute)
 	containers := []domain.Container{{

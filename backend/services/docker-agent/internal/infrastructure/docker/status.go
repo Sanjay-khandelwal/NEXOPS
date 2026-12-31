@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
+	"strings"
 
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/domain"
 	"github.com/moby/moby/api/types/container"
@@ -43,6 +45,7 @@ func containerMetricsFromStats(sample container.StatsResponse) domain.ContainerM
 			LimitBytes: sample.MemoryStats.Limit,
 		},
 		Network: &domain.NetworkMetrics{},
+		DiskIO:   diskIOMetricsFromStats(sample),
 	}
 	if !sample.Read.IsZero() {
 		readAt := sample.Read
@@ -85,10 +88,65 @@ func containerMetricsFromStats(sample container.StatsResponse) domain.ContainerM
 		}
 	}
 
-	for _, network := range sample.Networks {
+	for name, network := range sample.Networks {
+		metrics.Network.Available = true
 		metrics.Network.ReceivedBytes += network.RxBytes
 		metrics.Network.SentBytes += network.TxBytes
+		metrics.Network.ReceivedPackets += network.RxPackets
+		metrics.Network.SentPackets += network.TxPackets
+		metrics.Network.ReceivedErrors += network.RxErrors
+		metrics.Network.SentErrors += network.TxErrors
+		metrics.Network.ReceivedDropped += network.RxDropped
+		metrics.Network.SentDropped += network.TxDropped
+		metrics.Network.Interfaces = append(metrics.Network.Interfaces, domain.NetworkInterfaceMetrics{
+			Name:            name,
+			ReceivedBytes:   network.RxBytes,
+			SentBytes:       network.TxBytes,
+			ReceivedPackets: network.RxPackets,
+			SentPackets:     network.TxPackets,
+			ReceivedErrors:  network.RxErrors,
+			SentErrors:      network.TxErrors,
+			ReceivedDropped: network.RxDropped,
+			SentDropped:     network.TxDropped,
+		})
 	}
+	sort.Slice(metrics.Network.Interfaces, func(i, j int) bool {
+		return metrics.Network.Interfaces[i].Name < metrics.Network.Interfaces[j].Name
+	})
 
 	return metrics
+}
+
+func diskIOMetricsFromStats(sample container.StatsResponse) *domain.DiskIOMetrics {
+	disk := &domain.DiskIOMetrics{}
+	if sample.OSType == "windows" {
+		disk.Available = true
+		disk.OperationsAvailable = true
+		disk.ReadBytes = sample.StorageStats.ReadSizeBytes
+		disk.WriteBytes = sample.StorageStats.WriteSizeBytes
+		disk.ReadOperations = sample.StorageStats.ReadCountNormalized
+		disk.WriteOperations = sample.StorageStats.WriteCountNormalized
+		return disk
+	}
+
+	for _, entry := range sample.BlkioStats.IoServiceBytesRecursive {
+		switch strings.ToLower(entry.Op) {
+		case "read":
+			disk.ReadBytes += entry.Value
+		case "write":
+			disk.WriteBytes += entry.Value
+		}
+	}
+	for _, entry := range sample.BlkioStats.IoServicedRecursive {
+		switch strings.ToLower(entry.Op) {
+		case "read":
+			disk.ReadOperations += entry.Value
+		case "write":
+			disk.WriteOperations += entry.Value
+		}
+	}
+	disk.Available = len(sample.BlkioStats.IoServiceBytesRecursive) > 0 ||
+		len(sample.BlkioStats.IoServicedRecursive) > 0
+	disk.OperationsAvailable = len(sample.BlkioStats.IoServicedRecursive) > 0
+	return disk
 }

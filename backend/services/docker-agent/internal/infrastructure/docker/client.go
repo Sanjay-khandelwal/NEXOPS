@@ -24,6 +24,7 @@ type ContainerDetails struct {
 	State        string             `json:"state"`
 	RestartCount int                `json:"restart_count"`
 	StartedAt    string             `json:"started_at"`
+	HealthStatus string             `json:"health_status,omitempty"`
 	CPU          *domain.CPUMetrics `json:"cpu,omitempty"`
 }
 
@@ -79,6 +80,9 @@ func (c *Client) InspectContainer(ctx context.Context, id string) (ContainerDeta
 	if container.State != nil {
 		details.State = string(container.State.Status)
 		details.StartedAt = container.State.StartedAt
+		if container.State.Health != nil {
+			details.HealthStatus = container.State.Health.Status
+		}
 	}
 
 	return details, nil

@@ -80,6 +80,7 @@ func (c *Client) enrichContainer(ctx context.Context, item container.Summary, en
 		slog.Warn("inspect Docker container for monitoring metadata", "container_id", item.ID, "error", err)
 	} else {
 		entry.StartedAt = details.StartedAt
+		entry.HealthStatus = details.HealthStatus
 		restartCount := details.RestartCount
 		entry.RestartCount = &restartCount
 		entry.Metrics = &domain.ContainerMetrics{CPU: details.CPU}

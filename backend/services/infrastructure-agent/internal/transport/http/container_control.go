@@ -92,6 +92,39 @@ func (h *ManagerHandler) containerAction(c *gin.Context) {
 	}
 }
 
+func (h *ManagerHandler) containerLogs(c *gin.Context) {
+	identity := userIdentity(c)
+	organizationID := c.Query("organization_id")
+	if organizationID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": application.ErrInvalidOrganizationID.Error()})
+		return
+	}
+	if !hasOrganization(identity, organizationID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "organization access denied"})
+		return
+	}
+	logsCtx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+	logs, err := h.service.FetchContainerLogs(
+		logsCtx,
+		organizationID,
+		c.Param("id"),
+		c.Param("container_id"),
+	)
+	switch {
+	case errors.Is(err, application.ErrContainerAgentNotFound), errors.Is(err, application.ErrContainerNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+	case errors.Is(err, application.ErrContainerAgentOffline), errors.Is(err, application.ErrContainerCommandQueueFull):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		c.JSON(http.StatusGatewayTimeout, gin.H{"error": "the container agent did not return logs in time"})
+	case err != nil:
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+	default:
+		c.JSON(http.StatusOK, gin.H{"logs": logs, "tail": 100})
+	}
+}
+
 func (h *ManagerHandler) pollContainerCommand(c *gin.Context) {
 	pollCtx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer cancel()

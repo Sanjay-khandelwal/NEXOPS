@@ -39,9 +39,15 @@ func reportContainerCommands(
 		}
 
 		actionCtx, cancelAction := context.WithTimeout(ctx, 20*time.Second)
-		actionErr := docker.ExecuteContainerAction(actionCtx, command.ContainerID, command.Action)
+		result := domain.ContainerCommandResult{}
+		var actionErr error
+		if command.Action == "logs" {
+			result.Output, actionErr = docker.ContainerLogs(actionCtx, command.ContainerID, command.Tail)
+		} else {
+			actionErr = docker.ExecuteContainerAction(actionCtx, command.ContainerID, command.Action)
+		}
 		cancelAction()
-		result := domain.ContainerCommandResult{Success: actionErr == nil}
+		result.Success = actionErr == nil
 		if actionErr != nil {
 			result.Message = strings.ToValidUTF8(actionErr.Error(), "?")
 			if len(result.Message) > 512 {
