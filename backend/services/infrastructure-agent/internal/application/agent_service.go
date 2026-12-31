@@ -343,6 +343,7 @@ func validateContainerInventory(containers []domain.Container) error {
 			len(container.Image) > 1024 ||
 			len(container.State) > 128 ||
 			len(container.Status) > 512 ||
+			len(container.HealthStatus) > 128 ||
 			len(container.Ports) > 128 {
 			return ErrInvalidContainerInventory
 		}
@@ -368,21 +369,28 @@ func validContainerMetrics(metrics *domain.ContainerMetrics) bool {
 		return true
 	}
 	cpu := metrics.CPU
-	if cpu == nil {
-		return true
-	}
-	if cpu.OnlineCores < 0 ||
+	if cpu != nil && (cpu.OnlineCores < 0 ||
 		!validNonNegativeFinite(cpu.UtilizationPercent) ||
 		!validNonNegativeFinite(cpu.UserTimeSeconds) ||
 		!validNonNegativeFinite(cpu.SystemTimeSeconds) ||
 		!validNonNegativeFinite(cpu.ThrottledTimeSeconds) ||
 		!validNonNegativeFinite(cpu.ThrottledPercent) ||
-		cpu.ThrottledPercent > 100 {
+		cpu.ThrottledPercent > 100) {
 		return false
 	}
-	if cpu.LimitCores != nil &&
+	if cpu != nil && cpu.LimitCores != nil &&
 		(*cpu.LimitCores <= 0 || !validNonNegativeFinite(*cpu.LimitCores)) {
 		return false
+	}
+	if metrics.Network != nil {
+		if len(metrics.Network.Interfaces) > 128 {
+			return false
+		}
+		for _, network := range metrics.Network.Interfaces {
+			if strings.TrimSpace(network.Name) == "" || len(network.Name) > 128 {
+				return false
+			}
+		}
 	}
 	return true
 }
