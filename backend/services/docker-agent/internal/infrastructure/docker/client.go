@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -85,26 +86,30 @@ func (c *Client) InspectContainer(ctx context.Context, id string) (ContainerDeta
 
 func configuredCPULimit(hostConfig *container.HostConfig) (*float64, error) {
 	resources := hostConfig.Resources
+	limits := make([]float64, 0, 3)
 	if resources.NanoCPUs > 0 {
-		cores := float64(resources.NanoCPUs) / 1e9
-		return &cores, nil
+		limits = append(limits, float64(resources.NanoCPUs)/1e9)
 	}
-	if resources.CPUQuota > 0 || resources.CPUPeriod > 0 {
-		if resources.CPUQuota <= 0 || resources.CPUPeriod <= 0 {
+	if resources.CPUQuota > 0 {
+		if resources.CPUPeriod <= 0 {
 			return nil, fmt.Errorf("CPU quota and period must both be positive")
 		}
-		cores := float64(resources.CPUQuota) / float64(resources.CPUPeriod)
-		return &cores, nil
+		limits = append(limits, float64(resources.CPUQuota)/float64(resources.CPUPeriod))
 	}
-	if strings.TrimSpace(resources.CpusetCpus) == "" {
+	if strings.TrimSpace(resources.CpusetCpus) != "" {
+		count, err := countCPUsInSet(resources.CpusetCpus)
+		if err != nil {
+			return nil, err
+		}
+		limits = append(limits, float64(count))
+	}
+	if len(limits) == 0 {
 		return nil, nil
 	}
-
-	count, err := countCPUsInSet(resources.CpusetCpus)
-	if err != nil {
-		return nil, err
+	cores := limits[0]
+	for _, limit := range limits[1:] {
+		cores = math.Min(cores, limit)
 	}
-	cores := float64(count)
 	return &cores, nil
 }
 

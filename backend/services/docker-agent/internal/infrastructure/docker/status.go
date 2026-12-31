@@ -71,11 +71,11 @@ func containerMetricsFromStats(sample container.StatsResponse) domain.ContainerM
 	}
 
 	if !sample.Read.IsZero() && !sample.PreRead.IsZero() && sample.Read.After(sample.PreRead) {
-		metrics.CPU.ThrottlingAvailable = true
 		previous := sample.PreCPUStats.ThrottlingData
 		current := sample.CPUStats.ThrottlingData
 		if current.Periods >= previous.Periods &&
 			current.ThrottledPeriods >= previous.ThrottledPeriods {
+			metrics.CPU.ThrottlingAvailable = true
 			periods := current.Periods - previous.Periods
 			throttledPeriods := current.ThrottledPeriods - previous.ThrottledPeriods
 			if periods > 0 {

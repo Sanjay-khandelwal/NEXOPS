@@ -49,12 +49,15 @@ func Run(version string) (runErr error) {
 	if err != nil {
 		return fmt.Errorf("register Docker agent: %w", err)
 	}
-	if manager != nil {
-		slog.Info("Docker agent enrolled with manager", "agent_id", credentials.AgentID)
-		containerMetrics, err := telemetry.NewContainerMetricsExporter(ctx, credentials.AgentID, version)
-		if err != nil {
-			return fmt.Errorf("configure OpenTelemetry container metrics: %w", err)
-		}
+	agentID := ""
+	if credentials != nil {
+		agentID = credentials.AgentID
+	}
+	containerMetrics, err := telemetry.NewContainerMetricsExporter(ctx, agentID, version)
+	if err != nil {
+		return fmt.Errorf("configure OpenTelemetry container metrics: %w", err)
+	}
+	if containerMetrics != nil {
 		defer func() {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -62,8 +65,17 @@ func Run(version string) (runErr error) {
 				runErr = errors.Join(runErr, fmt.Errorf("shut down OpenTelemetry metrics: %w", err))
 			}
 		}()
+	}
+	if manager != nil {
+		slog.Info("Docker agent enrolled with manager", "agent_id", agentID)
 		go reportHeartbeats(ctx, docker, manager, *credentials, version, cfg.HeartbeatInterval)
-		go reportContainerEvents(ctx, docker, manager, containerMetrics, *credentials, version)
+	}
+	if manager != nil || containerMetrics != nil {
+		reportCredentials := registration.Credentials{}
+		if credentials != nil {
+			reportCredentials = *credentials
+		}
+		go reportContainerEvents(ctx, docker, manager, containerMetrics, reportCredentials, version)
 	}
 
 	handler := httptransport.NewRouter(docker, application.NewContainerService(docker))
@@ -150,15 +162,19 @@ func reportContainerEvents(
 			slog.Warn("discover Docker container inventory", "error", err)
 			return
 		}
-		containerMetrics.Record(containers)
-		if err := manager.Heartbeat(
-			inventoryCtx,
-			credentials,
-			version,
-			"connected",
-			&containers,
-		); err != nil {
-			slog.Warn("report Docker container inventory", "error", err)
+		if containerMetrics != nil {
+			containerMetrics.Record(containers)
+		}
+		if manager != nil {
+			if err := manager.Heartbeat(
+				inventoryCtx,
+				credentials,
+				version,
+				"connected",
+				&containers,
+			); err != nil {
+				slog.Warn("report Docker container inventory", "error", err)
+			}
 		}
 	}
 

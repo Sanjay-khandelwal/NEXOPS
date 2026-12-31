@@ -424,6 +424,12 @@ docker run -d --name nexops-docker-agent \\
               Docker host before running the install command.
             </div>
 
+            <p className="text-sm leading-5 text-slate-600">
+              Optional OpenTelemetry export: set <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>{' '}
+              in the host shell before running this command. Dashboard CPU metrics work
+              without an external collector.
+            </p>
+
             <CommandBlock
               copied={copyState === 'install'}
               description="Copy this single command into the Linux Docker host terminal. It securely prompts for the token, saves it, and starts the agent."

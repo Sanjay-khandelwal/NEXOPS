@@ -33,11 +33,21 @@ func TestConfiguredCPULimit(t *testing.T) {
 			wantLimit: true,
 		},
 		{
+			name: "effective limit combines quota and cpuset",
+			resources: container.Resources{
+				CPUQuota:   150_000,
+				CPUPeriod:  100_000,
+				CpusetCpus: "0-1",
+			},
+			want:      1.5,
+			wantLimit: true,
+		},
+		{
 			name:      "unlimited",
 			resources: container.Resources{},
 		},
 		{
-			name:      "incomplete quota",
+			name:      "quota without period",
 			resources: container.Resources{CPUQuota: 100_000},
 			wantErr:   true,
 		},
