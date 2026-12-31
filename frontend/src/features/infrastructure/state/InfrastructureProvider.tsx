@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import {
   listManagedAgents,
@@ -11,20 +11,10 @@ import {
   detectInfrastructureActivity,
   type InfrastructureActivity,
 } from '../activity'
-
-interface InfrastructureContextValue {
-  organizationIds: string[]
-  selectedOrganizationId: string
-  selectOrganization: (organizationId: string) => void
-  agents: ManagedAgent[]
-  isLoading: boolean
-  error: string | null
-  liveUpdatesConnected: boolean
-  liveUpdateError: string | null
-  activity: InfrastructureActivity[]
-}
-
-const InfrastructureContext = createContext<InfrastructureContextValue | null>(null)
+import {
+  InfrastructureContext,
+  type InfrastructureContextValue,
+} from './InfrastructureContext'
 
 export function InfrastructureProvider() {
   const { session } = useAuth()
@@ -41,6 +31,18 @@ export function InfrastructureProvider() {
   const previousAgentsRef = useRef<ManagedAgent[]>([])
   const hasBaselineRef = useRef(false)
 
+  const selectOrganization = useCallback((organizationId: string) => {
+    previousAgentsRef.current = []
+    hasBaselineRef.current = false
+    setActivity([])
+    setAgents([])
+    setAgentsOrganizationId('')
+    setAgentsLoadFailed(false)
+    setLiveUpdatesConnected(false)
+    setError(null)
+    setSelectedOrganizationId(organizationId)
+  }, [])
+
   useEffect(() => {
     if (!session) {
       return
@@ -53,9 +55,7 @@ export function InfrastructureProvider() {
         }
         setOrganizationIds(ids)
         const preferred = session.user.default_organization_id
-        setSelectedOrganizationId(
-          preferred && ids.includes(preferred) ? preferred : (ids[0] ?? ''),
-        )
+        selectOrganization(preferred && ids.includes(preferred) ? preferred : (ids[0] ?? ''))
         setError(null)
       })
       .catch((loadError: unknown) => {
@@ -71,7 +71,7 @@ export function InfrastructureProvider() {
     return () => {
       active = false
     }
-  }, [session])
+  }, [selectOrganization, session])
 
   useEffect(() => {
     if (!session || !selectedOrganizationId) {
@@ -80,13 +80,6 @@ export function InfrastructureProvider() {
     let active = true
     let loading = false
     const controller = new AbortController()
-    previousAgentsRef.current = []
-    hasBaselineRef.current = false
-    setActivity([])
-    setAgents([])
-    setAgentsOrganizationId('')
-    setAgentsLoadFailed(false)
-    setLiveUpdatesConnected(false)
 
     const refreshAgents = async () => {
       if (loading) {
@@ -170,7 +163,7 @@ export function InfrastructureProvider() {
   const value: InfrastructureContextValue = {
     organizationIds,
     selectedOrganizationId,
-    selectOrganization: setSelectedOrganizationId,
+    selectOrganization,
     agents,
     isLoading:
       loadingOrganizations ||
@@ -186,14 +179,6 @@ export function InfrastructureProvider() {
       <Outlet />
     </InfrastructureContext.Provider>
   )
-}
-
-export function useInfrastructure(): InfrastructureContextValue {
-  const value = useContext(InfrastructureContext)
-  if (!value) {
-    throw new Error('useInfrastructure must be used within InfrastructureProvider.')
-  }
-  return value
 }
 
 function errorMessage(error: unknown, fallback: string): string {

@@ -12,7 +12,7 @@ import { WorkspaceHostsPage } from './pages/WorkspaceHostsPage'
 import { WorkspaceHostDetailPage } from './pages/WorkspaceHostDetailPage'
 import { WorkspaceContainersPage } from './pages/WorkspaceContainersPage'
 import { WorkspaceActivityPage } from './pages/WorkspaceActivityPage'
-import { InfrastructureProvider } from './features/infrastructure/state/InfrastructureContext'
+import { InfrastructureProvider } from './features/infrastructure/state/InfrastructureProvider'
 
 export default function App() {
   return (
