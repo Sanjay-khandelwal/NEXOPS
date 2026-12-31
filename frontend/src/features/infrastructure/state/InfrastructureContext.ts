@@ -6,6 +6,8 @@ export interface InfrastructureContextValue {
   organizationIds: string[]
   selectedOrganizationId: string
   selectOrganization: (organizationId: string) => void
+  selectedAgentId: string
+  selectAgent: (agentId: string) => void
   agents: ManagedAgent[]
   setContainerControlEnabled: (agentId: string, enabled: boolean) => Promise<void>
   isLoading: boolean

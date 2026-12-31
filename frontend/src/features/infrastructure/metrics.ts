@@ -48,9 +48,29 @@ export function getAgentMetrics(agent: ManagedAgent) {
   return getInfrastructureMetrics([agent])
 }
 
+export function getScopedAgents(agents: ManagedAgent[], selectedAgentId: string): ManagedAgent[] {
+  return selectedAgentId ? agents.filter((agent) => agent.id === selectedAgentId) : agents
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) {
     return `${bytes} B`
+  }
+
+  export function formatDuration(seconds: number | undefined): string {
+    if (seconds === undefined) {
+      return '—'
+    }
+    if (seconds < 60) {
+      return `${seconds.toFixed(1)}s`
+    }
+    const minutes = Math.floor(seconds / 60)
+    const remainingSeconds = Math.floor(seconds % 60)
+    if (minutes < 60) {
+      return `${minutes}m ${remainingSeconds}s`
+    }
+    const hours = Math.floor(minutes / 60)
+    return `${hours}h ${minutes % 60}m`
   }
   const units = ['KB', 'MB', 'GB', 'TB']
   let value = bytes / 1024

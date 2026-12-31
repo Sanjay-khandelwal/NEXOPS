@@ -3,12 +3,13 @@ import { WorkspaceHeaderActions } from '../../components/layout/WorkspaceHeaderA
 import { ContainerInventoryTable } from '../../features/infrastructure/components/ContainerInventoryTable'
 import { InfrastructurePageHeader } from '../../features/infrastructure/components/InfrastructurePageHeader'
 import { EmptyState, LoadingState } from '../../features/infrastructure/components/InfrastructureStates'
-import { getContainerEntries } from '../../features/infrastructure/metrics'
+import { getContainerEntries, getScopedAgents } from '../../features/infrastructure/metrics'
 import { useInfrastructure } from '../../features/infrastructure/state/InfrastructureContext'
 
 export function WorkspaceContainersPage() {
-  const { agents, isLoading, selectedOrganizationId } = useInfrastructure()
-  const containers = getContainerEntries(agents)
+  const { agents, isLoading, selectedOrganizationId, selectedAgentId } = useInfrastructure()
+  const scopedAgents = getScopedAgents(agents, selectedAgentId)
+  const containers = getContainerEntries(scopedAgents)
   return (
     <WorkspaceLayout
       activeSection="containers"
@@ -24,7 +25,7 @@ export function WorkspaceContainersPage() {
           <LoadingState />
         ) : !selectedOrganizationId ? (
           <EmptyState title="No organization selected" description="This account is not linked to an active organization." />
-        ) : agents.length === 0 ? (
+        ) : scopedAgents.length === 0 ? (
           <EmptyState title="No Docker hosts" description="Connect a host before container inventory can be shown." />
         ) : (
           <ContainerInventoryTable containers={containers} showHost />

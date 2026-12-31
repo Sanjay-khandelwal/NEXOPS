@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import type { ContainerDetailContext } from '../../../features/infrastructure/containerDetail'
-import { formatBytes } from '../../../features/infrastructure/metrics'
+import { formatBytes, formatDuration } from '../../../features/infrastructure/metrics'
 import { MetricCard } from '../../../features/infrastructure/components/InfrastructureMetrics'
 
 export function ContainerMetricsPage() {
@@ -156,6 +156,3 @@ function formatCount(value: number | undefined): string {
   return value === undefined ? '—' : value.toLocaleString()
 }
 
-function formatDuration(seconds: number | undefined): string {
-  return seconds === undefined ? '—' : `${seconds.toFixed(1)}s`
-}

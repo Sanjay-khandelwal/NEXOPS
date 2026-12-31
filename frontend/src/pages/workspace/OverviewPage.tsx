@@ -7,11 +7,15 @@ import { InfrastructurePageHeader } from '../../features/infrastructure/componen
 import { MetricCard, SectionHeading } from '../../features/infrastructure/components/InfrastructureMetrics'
 import { EmptyState, LoadingState } from '../../features/infrastructure/components/InfrastructureStates'
 import { useInfrastructure } from '../../features/infrastructure/state/InfrastructureContext'
-import { formatBytes, getInfrastructureMetrics } from '../../features/infrastructure/metrics'
+import { formatBytes, getInfrastructureMetrics, getScopedAgents } from '../../features/infrastructure/metrics'
 
 export function WorkspacePage() {
-  const { agents, isLoading, selectedOrganizationId, activity } = useInfrastructure()
-  const metrics = getInfrastructureMetrics(agents)
+  const { agents, isLoading, selectedOrganizationId, selectedAgentId, activity } = useInfrastructure()
+  const scopedAgents = getScopedAgents(agents, selectedAgentId)
+  const scopedActivity = selectedAgentId
+    ? activity.filter((event) => event.agentId === selectedAgentId)
+    : activity
+  const metrics = getInfrastructureMetrics(scopedAgents)
 
   return (
     <WorkspaceLayout
@@ -36,7 +40,7 @@ export function WorkspacePage() {
           <LoadingState />
         ) : !selectedOrganizationId ? (
           <EmptyState title="No organization selected" description="This account is not linked to an active organization." />
-        ) : agents.length === 0 ? (
+        ) : scopedAgents.length === 0 ? (
           <EmptyState
             title="No infrastructure connected"
             description="Connect a Docker host to begin monitoring container health and resource usage."
@@ -83,11 +87,11 @@ export function WorkspacePage() {
                 }
               />
               <div className="grid gap-4 xl:grid-cols-2">
-                {agents.slice(0, 4).map((agent) => <HostCard agent={agent} key={agent.id} />)}
+                {scopedAgents.slice(0, 4).map((agent) => <HostCard agent={agent} key={agent.id} />)}
               </div>
-              {agents.length > 4 && (
+              {scopedAgents.length > 4 && (
                 <p className="text-sm text-slate-500">
-                  Showing 4 of {agents.length} hosts. Use Hosts to view the full fleet.
+                  Showing 4 of {scopedAgents.length} hosts. Use Hosts to view the full fleet.
                 </p>
               )}
             </section>
@@ -102,7 +106,7 @@ export function WorkspacePage() {
                   </Link>
                 }
               />
-              <ActivityTimeline events={activity.slice(0, 5)} />
+              <ActivityTimeline events={scopedActivity.slice(0, 5)} />
             </section>
           </>
         )}

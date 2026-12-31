@@ -23,6 +23,7 @@ export function InfrastructureProvider() {
   const { session } = useAuth()
   const [organizationIds, setOrganizationIds] = useState<string[]>([])
   const [selectedOrganizationId, setSelectedOrganizationId] = useState('')
+  const [selectedAgentId, setSelectedAgentId] = useState('')
   const [agents, setAgents] = useState<ManagedAgent[]>([])
   const [agentsOrganizationId, setAgentsOrganizationId] = useState('')
   const [loadingOrganizations, setLoadingOrganizations] = useState(true)
@@ -41,11 +42,16 @@ export function InfrastructureProvider() {
     setActivity([])
     setAgents([])
     setAgentsOrganizationId('')
+    setSelectedAgentId('')
     setAgentsLoadFailed(false)
     setLiveUpdatesConnected(false)
     liveUpdatesConnectedRef.current = false
     setError(null)
     setSelectedOrganizationId(organizationId)
+  }, [])
+
+  const selectAgent = useCallback((agentId: string) => {
+    setSelectedAgentId(agentId)
   }, [])
 
   const updateContainerControl = useCallback(
@@ -204,10 +210,18 @@ export function InfrastructureProvider() {
     }
   }, [selectedOrganizationId, session])
 
+  useEffect(() => {
+    if (selectedAgentId && !agents.some((agent) => agent.id === selectedAgentId)) {
+      setSelectedAgentId('')
+    }
+  }, [agents, selectedAgentId])
+
   const value: InfrastructureContextValue = {
     organizationIds,
     selectedOrganizationId,
     selectOrganization,
+    selectedAgentId,
+    selectAgent,
     agents,
     setContainerControlEnabled: updateContainerControl,
     isLoading:

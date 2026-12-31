@@ -5,9 +5,11 @@ import { HostCard } from '../../features/infrastructure/components/HostCard'
 import { InfrastructurePageHeader } from '../../features/infrastructure/components/InfrastructurePageHeader'
 import { EmptyState, LoadingState } from '../../features/infrastructure/components/InfrastructureStates'
 import { useInfrastructure } from '../../features/infrastructure/state/InfrastructureContext'
+import { getScopedAgents } from '../../features/infrastructure/metrics'
 
 export function WorkspaceHostsPage() {
-  const { agents, isLoading, selectedOrganizationId } = useInfrastructure()
+  const { agents, isLoading, selectedOrganizationId, selectedAgentId } = useInfrastructure()
+  const scopedAgents = getScopedAgents(agents, selectedAgentId)
   return (
     <WorkspaceLayout
       activeSection="hosts"
@@ -31,7 +33,7 @@ export function WorkspaceHostsPage() {
           <LoadingState />
         ) : !selectedOrganizationId ? (
           <EmptyState title="No organization selected" description="This account is not linked to an active organization." />
-        ) : agents.length === 0 ? (
+        ) : scopedAgents.length === 0 ? (
           <EmptyState
             title="No Docker hosts"
             description="Enroll a Docker host to see connection health and container metrics here."
@@ -39,7 +41,7 @@ export function WorkspaceHostsPage() {
           />
         ) : (
           <div className="grid gap-4 xl:grid-cols-2">
-            {agents.map((agent) => <HostCard agent={agent} key={agent.id} />)}
+            {scopedAgents.map((agent) => <HostCard agent={agent} key={agent.id} />)}
           </div>
         )}
       </div>

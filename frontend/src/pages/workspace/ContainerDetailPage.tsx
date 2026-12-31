@@ -1,4 +1,5 @@
 import { Link, NavLink, Outlet, useParams } from 'react-router-dom'
+import { useEffect } from 'react'
 import { WorkspaceLayout } from '../../components/layout/WorkspaceLayout'
 import { WorkspaceHeaderActions } from '../../components/layout/WorkspaceHeaderActions'
 import type { ContainerDetailContext } from '../../features/infrastructure/containerDetail'
@@ -9,9 +10,15 @@ import { useInfrastructure } from '../../features/infrastructure/state/Infrastru
 
 export function WorkspaceContainerDetailPage() {
   const { agentId, containerId } = useParams()
-  const { agents, isLoading, selectedOrganizationId } = useInfrastructure()
+  const { agents, isLoading, selectedOrganizationId, selectedAgentId, selectAgent } = useInfrastructure()
   const agent = agents.find((item) => item.id === agentId)
   const container = agent?.containers?.find((item) => item.id === containerId)
+
+  useEffect(() => {
+    if (agent && selectedAgentId !== agent.id) {
+      selectAgent(agent.id)
+    }
+  }, [agent, selectedAgentId, selectAgent])
 
   return (
     <WorkspaceLayout

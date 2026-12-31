@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { BrandMark } from '../ui/BrandMark'
 
 interface WorkspaceLayoutProps {
-  activeSection: 'overview' | 'hosts' | 'containers' | 'activity' | 'agents'
+  activeSection: 'overview' | 'hosts' | 'containers' | 'network' | 'activity' | 'agents'
   children: ReactNode
   headerActions?: ReactNode
   contentWidth?: 'default' | 'wide'
@@ -36,6 +36,9 @@ export function WorkspaceLayout({
             </NavLink>
             <NavLink active={activeSection === 'containers'} to="/workspace/containers">
               Containers
+            </NavLink>
+            <NavLink active={activeSection === 'network'} to="/workspace/network">
+              Network
             </NavLink>
             <NavLink active={activeSection === 'activity'} to="/workspace/activity">
               Activity

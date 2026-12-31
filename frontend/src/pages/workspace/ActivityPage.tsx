@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { WorkspaceLayout } from '../../components/layout/WorkspaceLayout'
 import { WorkspaceHeaderActions } from '../../components/layout/WorkspaceHeaderActions'
 import { ActivityTimeline } from '../../features/infrastructure/components/ActivityTimeline'
@@ -7,10 +6,11 @@ import { EmptyState, LoadingState } from '../../features/infrastructure/componen
 import { useInfrastructure } from '../../features/infrastructure/state/InfrastructureContext'
 
 export function WorkspaceActivityPage() {
-  const { agents, isLoading, selectedOrganizationId, activity } = useInfrastructure()
-  const [agentFilter, setAgentFilter] = useState('all')
-  const filteredActivity =
-    agentFilter === 'all' ? activity : activity.filter((event) => event.agentId === agentFilter)
+  const { agents, isLoading, selectedOrganizationId, selectedAgentId, activity } = useInfrastructure()
+  const selectedAgent = agents.find((agent) => agent.id === selectedAgentId)
+  const filteredActivity = selectedAgentId
+    ? activity.filter((event) => event.agentId === selectedAgentId)
+    : activity
   return (
     <WorkspaceLayout
       activeSection="activity"
@@ -37,17 +37,9 @@ export function WorkspaceActivityPage() {
                   Showing {filteredActivity.length} of {activity.length} observed changes.
                 </p>
               </div>
-              <label className="text-sm text-slate-600">
-                <span className="sr-only">Filter activity by host</span>
-                <select
-                  className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 focus:border-cyan-700 focus:outline-none focus:ring-2 focus:ring-cyan-100"
-                  onChange={(event) => setAgentFilter(event.target.value)}
-                  value={agentFilter}
-                >
-                  <option value="all">All hosts</option>
-                  {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-                </select>
-              </label>
+              <p className="text-sm text-slate-500">
+                Scope: {selectedAgent?.name ?? 'All hosts'}
+              </p>
             </div>
             <ActivityTimeline
               events={filteredActivity}

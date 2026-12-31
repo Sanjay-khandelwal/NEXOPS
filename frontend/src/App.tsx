@@ -12,6 +12,7 @@ import { WorkspaceHostsPage } from './pages/workspace/HostsPage'
 import { WorkspaceHostDetailPage } from './pages/workspace/HostDetailPage'
 import { WorkspaceContainersPage } from './pages/workspace/ContainersPage'
 import { WorkspaceActivityPage } from './pages/workspace/ActivityPage'
+import { NetworkMonitorPage } from './pages/workspace/NetworkMonitorPage'
 import { HostOverviewPage } from './pages/workspace/hosts/HostOverviewPage'
 import { HostContainersPage } from './pages/workspace/hosts/HostContainersPage'
 import { HostActivityPage } from './pages/workspace/hosts/HostActivityPage'
@@ -43,6 +44,7 @@ export default function App() {
                 <Route path="settings" element={<HostSettingsPage />} />
               </Route>
               <Route path="/workspace/containers" element={<WorkspaceContainersPage />} />
+              <Route path="/workspace/network" element={<NetworkMonitorPage />} />
               <Route path="/workspace/containers/:agentId/:containerId" element={<WorkspaceContainerDetailPage />}>
                 <Route index element={<ContainerOverviewPage />} />
                 <Route path="metrics" element={<ContainerMetricsPage />} />
