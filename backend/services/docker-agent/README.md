@@ -6,11 +6,17 @@ reachability. It watches Docker lifecycle events (including start, stop, update,
 restart, health, and removal) and forwards each action with its Docker timestamp
 to the workspace live-activity stream. It also refreshes inventory on events and
 samples resource metrics every 15 seconds. The authorized workspace dashboard
-receives container IDs, names, images, state, status, port mappings, start times,
-restart counts, and CPU, memory, and cumulative network usage for running
-containers. The database stores the latest inventory snapshot; live activity is
-session-only and is not retained as event history. The agent does not send
-environment variables, logs, or container contents.
+receives container IDs, names, images, state, health, port mappings, start times,
+restart counts, CPU, memory, network bytes/packets/errors/drops by interface,
+and disk read/write counters when Docker reports them. The database stores the
+latest inventory snapshot; live activity is session-only and is not retained as
+event history.
+
+Container logs are fetched only on request by an authenticated organization
+member. The UI requests the latest 100 lines, capped at 64 KiB; the Manager
+relays the response without storing it. Logs can contain secrets or personal
+data, so limit organization access appropriately. The agent does not collect
+environment variables or container contents.
 
 ## Container lifecycle control
 

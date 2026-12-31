@@ -151,7 +151,13 @@ func (h *ManagerHandler) pollContainerCommand(c *gin.Context) {
 
 func (h *ManagerHandler) completeContainerCommand(c *gin.Context) {
 	var result domain.ContainerCommandResult
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 70<<10)
 	if err := c.ShouldBindJSON(&result); err != nil {
+		var maxBytesError *http.MaxBytesError
+		if errors.As(err, &maxBytesError) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "container command result is too large"})
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid container command result"})
 		return
 	}

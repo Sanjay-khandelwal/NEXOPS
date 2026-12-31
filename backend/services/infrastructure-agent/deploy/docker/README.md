@@ -60,10 +60,17 @@ heartbeats and inventory reports with their own revocable credentials.
 
 The manager tracks agent name, organization, runtime, version, health, and
 last-seen time. It also stores the latest container inventory. Container
-resource samples are grouped under `metrics.cpu`, `metrics.memory`, and
-`metrics.network`; CPU includes utilization, user/system CPU time, configured
-limits, and throttling where the Docker Engine reports them. Inventory is
-returned only through the authenticated organization-scoped agent list.
+resource samples are grouped under `metrics.cpu`, `metrics.memory`,
+`metrics.network`, and `metrics.disk_io`. Network samples include bytes, packets,
+errors, drops, and per-interface counters; disk samples expose cumulative read
+and write bytes and operations where the Docker Engine reports them. Inventory
+is returned only through the authenticated organization-scoped agent list.
 Live Docker activity is streamed to connected dashboard sessions and is not
-stored as event history. Environment variables, logs, and container contents
-are not collected.
+stored as event history.
+
+Organization members can fetch recent container output with
+`GET /api/v1/agents/<agent UUID>/containers/<container ID>/logs?organization_id=<organization UUID>`.
+The Manager asks the agent for at most 100 lines and 64 KiB; the response is
+not persisted. Logs may contain secrets or personal data, so restrict
+organization membership accordingly. Environment variables and container
+contents are not collected.

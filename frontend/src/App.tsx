@@ -12,6 +12,15 @@ import { WorkspaceHostsPage } from './pages/workspace/HostsPage'
 import { WorkspaceHostDetailPage } from './pages/workspace/HostDetailPage'
 import { WorkspaceContainersPage } from './pages/workspace/ContainersPage'
 import { WorkspaceActivityPage } from './pages/workspace/ActivityPage'
+import { HostOverviewPage } from './pages/workspace/hosts/HostOverviewPage'
+import { HostContainersPage } from './pages/workspace/hosts/HostContainersPage'
+import { HostActivityPage } from './pages/workspace/hosts/HostActivityPage'
+import { HostSettingsPage } from './pages/workspace/hosts/HostSettingsPage'
+import { WorkspaceContainerDetailPage } from './pages/workspace/ContainerDetailPage'
+import { ContainerOverviewPage } from './pages/workspace/containers/ContainerOverviewPage'
+import { ContainerMetricsPage } from './pages/workspace/containers/ContainerMetricsPage'
+import { ContainerLogsPage } from './pages/workspace/containers/ContainerLogsPage'
+import { ContainerControlsPage } from './pages/workspace/containers/ContainerControlsPage'
 import { InfrastructureProvider } from './features/infrastructure/state/InfrastructureProvider'
 
 export default function App() {
@@ -27,8 +36,19 @@ export default function App() {
             <Route element={<InfrastructureProvider />}>
               <Route path="/workspace" element={<WorkspacePage />} />
               <Route path="/workspace/hosts" element={<WorkspaceHostsPage />} />
-              <Route path="/workspace/hosts/:agentId" element={<WorkspaceHostDetailPage />} />
+              <Route path="/workspace/hosts/:agentId" element={<WorkspaceHostDetailPage />}>
+                <Route index element={<HostOverviewPage />} />
+                <Route path="containers" element={<HostContainersPage />} />
+                <Route path="activity" element={<HostActivityPage />} />
+                <Route path="settings" element={<HostSettingsPage />} />
+              </Route>
               <Route path="/workspace/containers" element={<WorkspaceContainersPage />} />
+              <Route path="/workspace/containers/:agentId/:containerId" element={<WorkspaceContainerDetailPage />}>
+                <Route index element={<ContainerOverviewPage />} />
+                <Route path="metrics" element={<ContainerMetricsPage />} />
+                <Route path="logs" element={<ContainerLogsPage />} />
+                <Route path="controls" element={<ContainerControlsPage />} />
+              </Route>
               <Route path="/workspace/activity" element={<WorkspaceActivityPage />} />
             </Route>
             <Route path="/workspace/agents/install" element={<AgentInstallPage />} />
