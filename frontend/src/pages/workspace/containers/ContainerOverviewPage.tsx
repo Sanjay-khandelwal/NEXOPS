@@ -77,7 +77,7 @@ export function ContainerOverviewPage() {
           )}
         </div>
       </section>
-      <ContainerNetworkRatePanel container={container} />
+      <ContainerNetworkRatePanel agent={agent} container={container} />
     </div>
   )
 }

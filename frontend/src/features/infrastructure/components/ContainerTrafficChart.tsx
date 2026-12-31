@@ -14,9 +14,11 @@ import { formatNetworkRate } from '../networkHistory'
 
 export function ContainerTrafficChart({
   currentTotals,
+  counterRatesAvailable,
   points,
 }: {
   currentTotals: { receivedBytes: number; sentBytes: number }
+  counterRatesAvailable: boolean
   points: ContainerTrafficPoint[]
 }) {
   const current = points.at(-1)
@@ -55,7 +57,7 @@ export function ContainerTrafficChart({
         />
       </div>
       <div className="px-5 pb-5">
-        <CounterRateChart points={points} />
+        <CounterRateChart counterRatesAvailable={counterRatesAvailable} points={points} />
       </div>
       <p className="px-5 pb-4 text-[11px] text-slate-500">
         I/O counters are cumulative; rates use the difference between samples. Rate history is session-only.
@@ -64,30 +66,32 @@ export function ContainerTrafficChart({
   )
 }
 
-function CounterRateChart({ points }: { points: ContainerTrafficPoint[] }) {
-  const keys = [
-    'receivedErrorsPerSecond',
-    'sentErrorsPerSecond',
-    'receivedDroppedPerSecond',
-    'sentDroppedPerSecond',
-  ] as const
-  const hasCounters = points.some((point) => keys.some((key) => point[key] !== undefined))
-
+function CounterRateChart({
+  counterRatesAvailable,
+  points,
+}: {
+  counterRatesAvailable: boolean
+  points: ContainerTrafficPoint[]
+}) {
   return (
     <section aria-label="Packet error and drop rates">
       <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
         Packet errors and drops / second
       </h3>
       <div className="h-52 w-full">
-        {points.length < 2 || !hasCounters ? (
+        {points.length < 2 || !counterRatesAvailable ? (
           <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-slate-200 text-center text-xs text-slate-500">
-            {hasCounters
+            {counterRatesAvailable
               ? 'Waiting for a second Docker sample to calculate the graph.'
               : 'Packet error and drop counters are not reported.'}
           </div>
         ) : (
           <ResponsiveContainer height="100%" width="100%">
-            <LineChart data={points} margin={{ top: 8, right: 12, bottom: 4, left: 12 }}>
+            <LineChart
+              accessibilityLayer
+              data={points}
+              margin={{ top: 8, right: 12, bottom: 4, left: 12 }}
+            >
               <CartesianGrid stroke="#273247" strokeDasharray="3 6" vertical={false} />
               <XAxis
                 axisLine={{ stroke: '#273247' }}
@@ -117,10 +121,46 @@ function CounterRateChart({ points }: { points: ContainerTrafficPoint[] }) {
                 labelFormatter={(value) => formatSampleTime(Number(value))}
               />
               <Legend wrapperStyle={{ color: '#cbd5e1', fontSize: 11 }} />
-              <Line dataKey="receivedErrorsPerSecond" dot={false} isAnimationActive={false} name="RX errors" stroke="#fb7185" strokeWidth={2} type="monotone" />
-              <Line dataKey="sentErrorsPerSecond" dot={false} isAnimationActive={false} name="TX errors" stroke="#f97316" strokeWidth={2} type="monotone" />
-              <Line dataKey="receivedDroppedPerSecond" dot={false} isAnimationActive={false} name="RX drops" stroke="#fbbf24" strokeWidth={2} type="monotone" />
-              <Line dataKey="sentDroppedPerSecond" dot={false} isAnimationActive={false} name="TX drops" stroke="#a3e635" strokeWidth={2} type="monotone" />
+              <Line
+                dataKey="receivedErrorsPerSecond"
+                dot={false}
+                animationDuration={450}
+                isAnimationActive
+                name="RX errors"
+                stroke="#fb7185"
+                strokeWidth={2}
+                type="monotone"
+              />
+              <Line
+                dataKey="sentErrorsPerSecond"
+                dot={false}
+                animationDuration={450}
+                isAnimationActive
+                name="TX errors"
+                stroke="#f97316"
+                strokeWidth={2}
+                type="monotone"
+              />
+              <Line
+                dataKey="receivedDroppedPerSecond"
+                dot={false}
+                animationDuration={450}
+                isAnimationActive
+                name="RX drops"
+                stroke="#fbbf24"
+                strokeWidth={2}
+                type="monotone"
+              />
+              <Line
+                dataKey="sentDroppedPerSecond"
+                dot={false}
+                animationDuration={450}
+                isAnimationActive
+                name="TX drops"
+                stroke="#a3e635"
+                strokeWidth={2}
+                type="monotone"
+              />
             </LineChart>
           </ResponsiveContainer>
         )}
@@ -154,7 +194,11 @@ function TrafficLineChart({
           </div>
         ) : (
           <ResponsiveContainer height="100%" width="100%">
-            <LineChart data={points} margin={{ top: 8, right: 12, bottom: 4, left: 12 }}>
+            <LineChart
+              accessibilityLayer
+              data={points}
+              margin={{ top: 8, right: 12, bottom: 4, left: 12 }}
+            >
               <CartesianGrid stroke="#273247" strokeDasharray="3 6" vertical={false} />
               <XAxis
                 axisLine={{ stroke: '#273247' }}
@@ -193,7 +237,8 @@ function TrafficLineChart({
               <Line
                 dataKey={dataKeyReceived}
                 dot={false}
-                isAnimationActive={false}
+                animationDuration={450}
+                isAnimationActive
                 name="received"
                 stroke="#60a5fa"
                 strokeWidth={2}
@@ -202,7 +247,8 @@ function TrafficLineChart({
               <Line
                 dataKey={dataKeySent}
                 dot={false}
-                isAnimationActive={false}
+                animationDuration={450}
+                isAnimationActive
                 name="sent"
                 stroke="#34d399"
                 strokeWidth={2}

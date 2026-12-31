@@ -39,18 +39,18 @@ export function NetworkTrafficChart({
       <div className="grid gap-3 border-b border-slate-800 px-5 py-4 sm:grid-cols-3">
         <RateSummary
           label="Current RX / TX"
-          received={current?.receivedBytesPerSecond ?? 0}
-          sent={current?.sentBytesPerSecond ?? 0}
+          received={current?.receivedBytesPerSecond}
+          sent={current?.sentBytesPerSecond}
         />
         <RateSummary
           label="Average RX / TX"
-          received={receivedAverage}
-          sent={sentAverage}
+          received={points.length > 0 ? receivedAverage : undefined}
+          sent={points.length > 0 ? sentAverage : undefined}
         />
         <RateSummary
           label="Peak RX / TX"
-          received={receivedPeak}
-          sent={sentPeak}
+          received={points.length > 0 ? receivedPeak : undefined}
+          sent={points.length > 0 ? sentPeak : undefined}
         />
       </div>
       <div className="px-5 py-4">
@@ -108,7 +108,8 @@ export function NetworkTrafficChart({
                   <Line
                     dataKey="receivedBytesPerSecond"
                     dot={false}
-                    isAnimationActive={false}
+                    animationDuration={450}
+                    isAnimationActive
                     name="receivedBytesPerSecond"
                     stroke="#60a5fa"
                     strokeWidth={2}
@@ -117,7 +118,8 @@ export function NetworkTrafficChart({
                   <Line
                     dataKey="sentBytesPerSecond"
                     dot={false}
-                    isAnimationActive={false}
+                    animationDuration={450}
+                    isAnimationActive
                     name="sentBytesPerSecond"
                     stroke="#34d399"
                     strokeWidth={2}
@@ -144,15 +146,15 @@ function RateSummary({
   sent,
 }: {
   label: string
-  received: number
-  sent: number
+  received: number | undefined
+  sent: number | undefined
 }) {
   return (
     <div>
       <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</p>
       <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono text-sm">
-        <span className="text-blue-300">{formatNetworkRate(received)}</span>
-        <span className="text-emerald-300">{formatNetworkRate(sent)}</span>
+        <span className="text-blue-300">{received === undefined ? '—' : formatNetworkRate(received)}</span>
+        <span className="text-emerald-300">{sent === undefined ? '—' : formatNetworkRate(sent)}</span>
       </p>
     </div>
   )

@@ -3,14 +3,48 @@ import { useOutletContext } from 'react-router-dom'
 import type { ContainerDetailContext } from '../../../features/infrastructure/containerDetail'
 import { formatBytes, formatDuration } from '../../../features/infrastructure/metrics'
 import { MetricCard } from '../../../features/infrastructure/components/InfrastructureMetrics'
+import { MetricAvailabilityPanel } from '../../../features/infrastructure/components/MetricAvailabilityPanel'
+import type { MetricAvailabilityItem } from '../../../features/infrastructure/components/MetricAvailabilityPanel'
+import { getContainerMetricAvailability } from '../../../features/infrastructure/metricAvailability'
 
 export function ContainerMetricsPage() {
-  const { container } = useOutletContext<ContainerDetailContext>()
+  const { agent, container } = useOutletContext<ContainerDetailContext>()
   const metrics = container.metrics
   const cpu = metrics?.cpu
   const memory = metrics?.memory
   const network = metrics?.network
   const disk = metrics?.disk_io
+  const availabilityItems: MetricAvailabilityItem[] = [
+    { label: 'CPU', availability: getContainerMetricAvailability('cpu', agent, container) },
+    { label: 'Memory', availability: getContainerMetricAvailability('memory', agent, container) },
+    { label: 'Network totals', availability: getContainerMetricAvailability('network', agent, container) },
+    { label: 'Live network rates', availability: getContainerMetricAvailability('networkRates', agent, container) },
+    {
+      label: 'Per-interface network stats',
+      availability: getContainerMetricAvailability('networkInterfaces', agent, container),
+    },
+    {
+      label: 'Packet errors and drops',
+      availability: getContainerMetricAvailability('networkErrors', agent, container),
+    },
+    { label: 'Disk bytes', availability: getContainerMetricAvailability('disk', agent, container) },
+    {
+      label: 'Disk operation counts',
+      availability: getContainerMetricAvailability('diskOperations', agent, container),
+    },
+    {
+      label: 'Application request failures',
+      availability: getContainerMetricAvailability('applicationRequests', agent, container),
+    },
+    {
+      label: 'Distributed traces',
+      availability: getContainerMetricAvailability('distributedTraces', agent, container),
+    },
+    {
+      label: 'Root-cause analysis',
+      availability: getContainerMetricAvailability('rootCauseAnalysis', agent, container),
+    },
+  ]
 
   return (
     <div className="space-y-6">
@@ -73,11 +107,7 @@ export function ContainerMetricsPage() {
         </MetricSection>
       </section>
 
-      <MetricSection title="Application telemetry">
-        <DetailRow label="Request failure rate" value="Unavailable — application instrumentation is not connected" />
-        <DetailRow label="Distributed trace errors" value="Unavailable — no tracing source is connected" />
-        <DetailRow label="Root-cause analysis" value="Unavailable — no correlated application traces" />
-      </MetricSection>
+      <MetricAvailabilityPanel items={availabilityItems} />
 
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-5 py-4">

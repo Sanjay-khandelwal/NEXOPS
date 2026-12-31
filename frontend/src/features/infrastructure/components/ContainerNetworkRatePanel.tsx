@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type {
+  ManagedAgent,
   ManagedContainer,
   ManagedContainerNetworkInterface,
   ManagedContainerNetworkMetrics,
 } from '../../agents/api/agentsApi'
 import { ContainerTrafficChart } from './ContainerTrafficChart'
 import type { ContainerTrafficPoint } from '../containerTraffic'
+import { MetricAvailabilityNotice } from './MetricAvailabilityPanel'
+import { getContainerMetricAvailability } from '../metricAvailability'
 
 interface TrafficCounters {
   receivedBytes: number
@@ -39,7 +42,13 @@ const emptyHistory: ContainerNetworkHistory = {
 }
 const maxRatePoints = 120
 
-export function ContainerNetworkRatePanel({ container }: { container: ManagedContainer }) {
+export function ContainerNetworkRatePanel({
+  agent,
+  container,
+}: {
+  agent: ManagedAgent
+  container: ManagedContainer
+}) {
   const [history, setHistory] = useState(emptyHistory)
   const previous = useRef<{ containerId: string; sample: ContainerTrafficSample | null }>({
     containerId: container.id,
@@ -95,19 +104,29 @@ export function ContainerNetworkRatePanel({ container }: { container: ManagedCon
 
   if (!network || network.available === false) {
     return (
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="font-semibold text-slate-950">Network rates</h2>
-        <p className="mt-2 text-sm text-slate-500">Docker has not reported network counters for this container.</p>
-      </section>
+      <MetricAvailabilityNotice
+        availability={getContainerMetricAvailability('network', agent, container)}
+        title="Network traffic and rates"
+      />
     )
   }
 
   const current = history.aggregate.at(-1)
   const interfaces = network.interfaces ?? []
+  const rateAvailability = getContainerMetricAvailability('networkRates', agent, container)
 
   return (
     <section className="space-y-4">
+      {rateAvailability.state !== 'available' && (
+        <MetricAvailabilityNotice availability={rateAvailability} title="Live traffic rates" />
+      )}
       <ContainerTrafficChart
+        counterRatesAvailable={
+          network.received_errors !== undefined ||
+          network.sent_errors !== undefined ||
+          network.received_dropped !== undefined ||
+          network.sent_dropped !== undefined
+        }
         currentTotals={{
           receivedBytes: network.received_bytes,
           sentBytes: network.sent_bytes,
@@ -155,22 +174,26 @@ export function ContainerNetworkRatePanel({ container }: { container: ManagedCon
             </thead>
             <tbody className="divide-y divide-slate-100">
               {interfaces.map((item) => (
-                <InterfaceRateRow
-                  item={item}
-                  key={item.name}
-                  rate={history.latestInterfaces[item.name]}
-                />
+                <InterfaceRateRow item={item} key={item.name} rate={history.latestInterfaces[item.name]} />
               ))}
               {interfaces.length === 0 && (
                 <tr>
                   <td className="py-4 text-sm text-slate-500" colSpan={5}>
-                    Per-interface rates are unavailable for this container.
+                    Per-interface counters are not present in the latest sample.
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
+        {interfaces.length === 0 && (
+          <div className="mt-4">
+            <MetricAvailabilityNotice
+              availability={getContainerMetricAvailability('networkInterfaces', agent, container)}
+              title="Per-interface network rates"
+            />
+          </div>
+        )}
         <p className="mt-4 text-xs leading-5 text-slate-500">
           Network errors here are Docker packet errors, not application request failures. Rates require two valid samples;
           samples are kept only for this browser session.

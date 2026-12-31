@@ -33,14 +33,21 @@ The Docker socket grants the agent broad host control regardless of the socket
 mount's `:ro` flag; the permission is enforced by the Manager command path, not
 by Docker's socket file permissions.
 
-CPU metrics are collected from Docker Engine's stats API and emitted as
-OpenTelemetry metrics when `OTEL_EXPORTER_OTLP_ENDPOINT` or
-`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` is configured. The agent uses OTLP over
-HTTP/protobuf. For a customer install, export the collector endpoint in the host
-shell before running the generated install command, for example
+CPU, memory, per-interface network, and disk-I/O metrics are collected from
+Docker Engine's stats API and emitted as OpenTelemetry metrics when
+`OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` is
+configured. The agent uses OTLP over HTTP/protobuf. For a customer install,
+export the collector endpoint in the host shell before running the generated
+install command, for example
 `export OTEL_EXPORTER_OTLP_ENDPOINT=http://host.docker.internal:4318`. Without
 an endpoint, the dashboard inventory still carries sampled metrics and no
 external telemetry export is attempted.
+
+The agent does not infer application request failures, distributed traces, or
+root causes from Docker statistics. NEXOPS does not currently ingest or store
+those application-level signals; they require application instrumentation and
+a future Manager ingestion/correlation path. Disk operations and per-interface
+counters are exported only when Docker reports them.
 
 ## Publish a versioned Docker Hub image
 

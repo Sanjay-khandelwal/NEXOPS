@@ -32,6 +32,9 @@ export function getHostNetworkSnapshot(agent: ManagedAgent): HostNetworkSnapshot
   let sampledAt = 0
 
   for (const container of agent.containers ?? []) {
+    if (container.state !== 'running') {
+      continue
+    }
     const network = container.metrics?.network
     if (!network || network.available === false) {
       continue

@@ -2,10 +2,27 @@ import { MetricCard } from '../../../features/infrastructure/components/Infrastr
 import { formatBytes, getAgentMetrics } from '../../../features/infrastructure/metrics'
 import type { ManagedAgent } from '../../../features/agents/api/agentsApi'
 import { useOutletContext } from 'react-router-dom'
+import { MetricAvailabilityPanel } from '../../../features/infrastructure/components/MetricAvailabilityPanel'
+import type { MetricAvailabilityItem } from '../../../features/infrastructure/components/MetricAvailabilityPanel'
+import { getAgentMetricAvailability } from '../../../features/infrastructure/metricAvailability'
 
 export function HostOverviewPage() {
   const agent = useOutletContext<ManagedAgent>()
   const metrics = getAgentMetrics(agent)
+  const availabilityItems: MetricAvailabilityItem[] = [
+    { label: 'CPU', availability: getAgentMetricAvailability('cpu', agent) },
+    { label: 'Memory', availability: getAgentMetricAvailability('memory', agent) },
+    { label: 'Network totals', availability: getAgentMetricAvailability('network', agent) },
+    {
+      label: 'Per-interface network stats',
+      availability: getAgentMetricAvailability('networkInterfaces', agent),
+    },
+    { label: 'Disk bytes', availability: getAgentMetricAvailability('disk', agent) },
+    {
+      label: 'Disk operation counts',
+      availability: getAgentMetricAvailability('diskOperations', agent),
+    },
+  ]
 
   return (
     <section aria-label="Host summary" className="space-y-4">
@@ -36,6 +53,7 @@ export function HostOverviewPage() {
             : 'Waiting for the first Docker inventory report.'}
         </p>
       </section>
+      <MetricAvailabilityPanel items={availabilityItems} title="Host telemetry sources" />
     </section>
   )
 }

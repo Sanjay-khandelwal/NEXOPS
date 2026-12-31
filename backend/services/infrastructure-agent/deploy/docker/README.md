@@ -71,7 +71,9 @@ stored as event history.
 Container details graph cumulative received/transmitted bytes and sample-derived
 throughput, packet-error, and drop rates. Rate history is browser-session only.
 Docker packet errors are not application request failures; those require
-application instrumentation or tracing.
+application instrumentation or tracing. Application request metrics and traces
+are not currently ingested or stored by the Manager, so the dashboard marks
+those signals unavailable rather than deriving them from container counters.
 
 Organization members can fetch recent container output with
 `GET /api/v1/agents/<agent UUID>/containers/<container ID>/logs?organization_id=<organization UUID>`.

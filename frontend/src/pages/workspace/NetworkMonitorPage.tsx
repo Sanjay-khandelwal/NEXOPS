@@ -4,10 +4,12 @@ import { WorkspaceHeaderActions } from '../../components/layout/WorkspaceHeaderA
 import { NetworkTrafficChart } from '../../features/infrastructure/components/NetworkTrafficChart'
 import { AgentStatusBadge, DockerConnectionBadge } from '../../features/infrastructure/components/InfrastructureMetrics'
 import { EmptyState, LoadingState } from '../../features/infrastructure/components/InfrastructureStates'
+import { MetricAvailabilityNotice } from '../../features/infrastructure/components/MetricAvailabilityPanel'
 import {
   formatNetworkRate,
   getHostNetworkSnapshot,
 } from '../../features/infrastructure/networkHistory'
+import { getHostNetworkAvailability } from '../../features/infrastructure/metricAvailability'
 import { useInfrastructure } from '../../features/infrastructure/state/InfrastructureContext'
 
 export function NetworkMonitorPage() {
@@ -40,6 +42,9 @@ export function NetworkMonitorPage() {
   }, [agents, query])
   const displayedInterfaces = (selectedHistory?.interfaces ?? []).filter((item) =>
     selectedInterfaces.includes(item.name),
+  )
+  const hasRateHistory = (selectedHistory?.interfaces ?? []).some(
+    (item) => (selectedHistory?.rates[item.name]?.length ?? 0) > 0,
   )
 
   function toggleInterface(name: string) {
@@ -142,13 +147,11 @@ export function NetworkMonitorPage() {
                 <div className="flex min-h-64 items-center justify-center rounded-xl border border-slate-700 bg-[#0b1020] p-8 text-center text-sm text-slate-400">
                   Select a host from the list to inspect its live network interfaces.
                 </div>
-              ) : selectedAgent.runtime !== 'docker' ? (
-                <div className="rounded-xl border border-slate-700 bg-[#0b1020] p-6">
-                  <h2 className="font-semibold text-slate-100">Runtime telemetry unavailable</h2>
-                  <p className="mt-1 text-sm text-slate-400">
-                    Network monitoring currently requires a Docker agent. {selectedAgent.runtime} collection is not enabled.
-                  </p>
-                </div>
+              ) : selectedAgent.runtime !== 'docker' || !selectedHistory?.interfaces.length ? (
+                <MetricAvailabilityNotice
+                  availability={getHostNetworkAvailability(selectedAgent, hasRateHistory)}
+                  title="Network telemetry"
+                />
               ) : (
                 <>
                   <section className="rounded-xl border border-slate-700 bg-[#0b1020] p-5 text-slate-100">
@@ -162,25 +165,33 @@ export function NetworkMonitorPage() {
                         <AgentStatusBadge status={selectedAgent.status} />
                         <DockerConnectionBadge status={selectedAgent.runtime_status} />
                         <span className="rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-300">
-                          Live · last 30 minutes
+                          Live · session history
                         </span>
                       </div>
                     </div>
                     <div className="mt-5 grid gap-3 sm:grid-cols-3">
                       <DarkSummary label="Interfaces" value={String(selectedHistory?.interfaces.length ?? 0)} />
                       <DarkSummary
-                        label="Current RX total"
-                        value={formatNetworkRate(displayedInterfaces.reduce(
-                          (total, item) => total + (selectedHistory?.rates[item.name]?.at(-1)?.receivedBytesPerSecond ?? 0),
-                          0,
-                        ))}
+                        label="Current RX rate"
+                        value={displayedInterfaces.length === 0
+                          ? 'No interfaces selected'
+                          : hasRateHistory
+                            ? formatNetworkRate(displayedInterfaces.reduce(
+                              (total, item) => total + (selectedHistory?.rates[item.name]?.at(-1)?.receivedBytesPerSecond ?? 0),
+                              0,
+                            ))
+                            : 'Waiting for sample'}
                       />
                       <DarkSummary
-                        label="Current TX total"
-                        value={formatNetworkRate(displayedInterfaces.reduce(
-                          (total, item) => total + (selectedHistory?.rates[item.name]?.at(-1)?.sentBytesPerSecond ?? 0),
-                          0,
-                        ))}
+                        label="Current TX rate"
+                        value={displayedInterfaces.length === 0
+                          ? 'No interfaces selected'
+                          : hasRateHistory
+                            ? formatNetworkRate(displayedInterfaces.reduce(
+                              (total, item) => total + (selectedHistory?.rates[item.name]?.at(-1)?.sentBytesPerSecond ?? 0),
+                              0,
+                            ))
+                            : 'Waiting for sample'}
                       />
                     </div>
                   </section>
