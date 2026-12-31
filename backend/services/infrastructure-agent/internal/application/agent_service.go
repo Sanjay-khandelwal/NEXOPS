@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"strings"
 	"sync"
@@ -26,7 +27,7 @@ type AgentRepository interface {
 		version, runtimeStatus string,
 		containers *[]domain.Container,
 		now time.Time,
-	) (string, error)
+	) (domain.HeartbeatIdentity, error)
 	ListAgents(ctx context.Context, ownerUserID string) ([]domain.Agent, error)
 	RevokeAgent(ctx context.Context, ownerUserID, agentID string, now time.Time) (bool, error)
 }
@@ -38,9 +39,11 @@ var (
 	ErrInvalidAgentRuntimeStatus = errors.New("agent runtime status is unsupported")
 	ErrInvalidAgentVersion       = errors.New("agent version must be at most 128 characters")
 	ErrInvalidContainerInventory = errors.New("container inventory is invalid or too large")
+	ErrInvalidContainerEvent     = errors.New("container event is invalid")
 )
 
 const maxReportedContainers = 1000
+const maxContainerEventQueue = 128
 
 type AgentService struct {
 	repository       AgentRepository
@@ -48,6 +51,7 @@ type AgentService struct {
 	heartbeatTimeout time.Duration
 	subscriberMu     sync.Mutex
 	subscribers      map[string]map[chan struct{}]struct{}
+	eventSubscribers map[string]map[chan domain.ContainerEvent]struct{}
 }
 
 func NewAgentService(repository AgentRepository, enrollmentTTL, heartbeatTimeout time.Duration) *AgentService {
@@ -56,6 +60,7 @@ func NewAgentService(repository AgentRepository, enrollmentTTL, heartbeatTimeout
 		enrollmentTTL:    enrollmentTTL,
 		heartbeatTimeout: heartbeatTimeout,
 		subscribers:      make(map[string]map[chan struct{}]struct{}),
+		eventSubscribers: make(map[string]map[chan domain.ContainerEvent]struct{}),
 	}
 }
 
@@ -154,6 +159,7 @@ func (s *AgentService) Heartbeat(
 	ctx context.Context,
 	credential, version, runtimeStatus string,
 	containers *[]domain.Container,
+	event *domain.ContainerEvent,
 ) error {
 	credential = strings.TrimSpace(credential)
 	version = strings.TrimSpace(version)
@@ -172,7 +178,12 @@ func (s *AgentService) Heartbeat(
 			return err
 		}
 	}
-	organizationID, err := s.repository.RecordHeartbeatWithInventory(
+	if event != nil {
+		if err := validateContainerEvent(event); err != nil {
+			return err
+		}
+	}
+	identity, err := s.repository.RecordHeartbeatWithInventory(
 		ctx,
 		tokenHash(credential),
 		version,
@@ -183,7 +194,13 @@ func (s *AgentService) Heartbeat(
 	if err != nil {
 		return err
 	}
-	s.notifyInventorySubscribers(organizationID)
+	if containers != nil {
+		s.notifyInventorySubscribers(identity.OrganizationID)
+	}
+	if event != nil {
+		event.AgentID = identity.AgentID
+		s.notifyContainerEventSubscribers(identity.OrganizationID, *event)
+	}
 	return nil
 }
 
@@ -211,6 +228,30 @@ func (s *AgentService) SubscribeInventory(organizationID string) (<-chan struct{
 	return updates, unsubscribe
 }
 
+func (s *AgentService) SubscribeContainerEvents(organizationID string) (<-chan domain.ContainerEvent, func()) {
+	updates := make(chan domain.ContainerEvent, maxContainerEventQueue)
+	s.subscriberMu.Lock()
+	if s.eventSubscribers[organizationID] == nil {
+		s.eventSubscribers[organizationID] = make(map[chan domain.ContainerEvent]struct{})
+	}
+	s.eventSubscribers[organizationID][updates] = struct{}{}
+	s.subscriberMu.Unlock()
+
+	var once sync.Once
+	unsubscribe := func() {
+		once.Do(func() {
+			s.subscriberMu.Lock()
+			delete(s.eventSubscribers[organizationID], updates)
+			if len(s.eventSubscribers[organizationID]) == 0 {
+				delete(s.eventSubscribers, organizationID)
+			}
+			close(updates)
+			s.subscriberMu.Unlock()
+		})
+	}
+	return updates, unsubscribe
+}
+
 func (s *AgentService) notifyInventorySubscribers(organizationID string) {
 	s.subscriberMu.Lock()
 	defer s.subscriberMu.Unlock()
@@ -219,6 +260,52 @@ func (s *AgentService) notifyInventorySubscribers(organizationID string) {
 		case updates <- struct{}{}:
 		default:
 		}
+	}
+}
+
+func (s *AgentService) notifyContainerEventSubscribers(organizationID string, event domain.ContainerEvent) {
+	s.subscriberMu.Lock()
+	defer s.subscriberMu.Unlock()
+	for updates := range s.eventSubscribers[organizationID] {
+		select {
+		case updates <- event:
+		default:
+			slog.Warn("container event subscriber queue is full; live activity event was dropped",
+				"organization_id", organizationID,
+				"agent_id", event.AgentID,
+				"container_id", event.ContainerID,
+				"action", event.Action,
+			)
+		}
+	}
+}
+
+func validateContainerEvent(event *domain.ContainerEvent) error {
+	if strings.TrimSpace(event.Action) == "" ||
+		len(event.Action) > 128 ||
+		strings.TrimSpace(event.ContainerID) == "" ||
+		len(event.ContainerID) > 256 ||
+		len(event.ContainerName) > 512 ||
+		event.OccurredAt.IsZero() {
+		return ErrInvalidContainerEvent
+	}
+	switch {
+	case event.Action == "create",
+		event.Action == "start",
+		event.Action == "stop",
+		event.Action == "die",
+		event.Action == "destroy",
+		event.Action == "rename",
+		event.Action == "restart",
+		event.Action == "pause",
+		event.Action == "unpause",
+		event.Action == "update",
+		event.Action == "kill",
+		event.Action == "oom",
+		strings.HasPrefix(event.Action, "health_status:"):
+		return nil
+	default:
+		return ErrInvalidContainerEvent
 	}
 }
 

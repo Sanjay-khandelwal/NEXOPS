@@ -37,7 +37,7 @@ func NewClient(baseURL string) (*Client, error) {
 	}
 	return &Client{
 		baseURL:    baseURL,
-		httpClient: &http.Client{Timeout: 5 * time.Second},
+		httpClient: &http.Client{Timeout: 15 * time.Second},
 	}, nil
 }
 
@@ -71,12 +71,17 @@ func (c *Client) Heartbeat(
 	credentials Credentials,
 	version, runtimeStatus string,
 	containers *[]domain.Container,
+	event *domain.ContainerEvent,
 ) error {
 	var body io.Reader
-	if containers != nil {
+	if containers != nil || event != nil {
 		payload := struct {
-			Containers []domain.Container `json:"containers"`
-		}{Containers: *containers}
+			Containers []domain.Container     `json:"containers"`
+			Event      *domain.ContainerEvent `json:"event,omitempty"`
+		}{Event: event}
+		if containers != nil {
+			payload.Containers = *containers
+		}
 		encoded, err := json.Marshal(payload)
 		if err != nil {
 			return fmt.Errorf("encode agent container inventory: %w", err)

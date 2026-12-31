@@ -21,8 +21,10 @@ type AgentService interface {
 		ctx context.Context,
 		credential, version, runtimeStatus string,
 		containers *[]domain.Container,
+		event *domain.ContainerEvent,
 	) error
 	SubscribeInventory(organizationID string) (<-chan struct{}, func())
+	SubscribeContainerEvents(organizationID string) (<-chan domain.ContainerEvent, func())
 	List(ctx context.Context, organizationID string) ([]domain.Agent, error)
 	Revoke(ctx context.Context, organizationID, agentID string) (bool, error)
 }
@@ -181,7 +183,8 @@ func (h *ManagerHandler) enrollAgent(c *gin.Context) {
 
 func (h *ManagerHandler) heartbeat(c *gin.Context) {
 	var request struct {
-		Containers *[]domain.Container `json:"containers"`
+		Containers *[]domain.Container    `json:"containers"`
+		Event      *domain.ContainerEvent `json:"event"`
 	}
 	if c.Request.ContentLength != 0 {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20)
@@ -201,13 +204,14 @@ func (h *ManagerHandler) heartbeat(c *gin.Context) {
 		c.GetHeader("X-Agent-Version"),
 		c.GetHeader("X-Agent-Runtime-Status"),
 		request.Containers,
+		request.Event,
 	)
 	switch {
 	case errors.Is(err, domain.ErrAgentCredentialRejected):
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or revoked agent credential"})
 	case errors.Is(err, application.ErrInvalidAgentVersion), errors.Is(err, application.ErrInvalidAgentRuntimeStatus):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-	case errors.Is(err, application.ErrInvalidContainerInventory):
+	case errors.Is(err, application.ErrInvalidContainerInventory), errors.Is(err, application.ErrInvalidContainerEvent):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	case err != nil:
 		_ = c.Error(err)
@@ -251,6 +255,8 @@ func (h *ManagerHandler) streamInventory(c *gin.Context) {
 
 	updates, unsubscribe := h.service.SubscribeInventory(organizationID)
 	defer unsubscribe()
+	containerEvents, unsubscribeEvents := h.service.SubscribeContainerEvents(organizationID)
+	defer unsubscribeEvents()
 
 	c.Header("Content-Type", "text/event-stream")
 	c.Header("Cache-Control", "no-cache")
@@ -273,6 +279,9 @@ func (h *ManagerHandler) streamInventory(c *gin.Context) {
 			c.Writer.Flush()
 		case <-updates:
 			c.SSEvent("container-inventory", gin.H{"organization_id": organizationID})
+			c.Writer.Flush()
+		case event := <-containerEvents:
+			c.SSEvent("container-activity", event)
 			c.Writer.Flush()
 		}
 	}

@@ -2,12 +2,15 @@
 
 The Docker agent runs on a Linux Docker host. It provides a local health and
 container API and enrolls with Agent Connector to report its version and Docker
-reachability. It watches Docker lifecycle events and reports updated inventory
-immediately, then samples resource metrics every 15 seconds. The authorized
-workspace dashboard receives container IDs, names, images, state, status, port
-mappings, start times, restart counts, and CPU, memory, and cumulative network
-usage for running containers. It does not send environment variables, logs, or
-container contents.
+reachability. It watches Docker lifecycle events (including start, stop, update,
+restart, health, and removal) and forwards each action with its Docker timestamp
+to the workspace live-activity stream. It also refreshes inventory on events and
+samples resource metrics every 15 seconds. The authorized workspace dashboard
+receives container IDs, names, images, state, status, port mappings, start times,
+restart counts, and CPU, memory, and cumulative network usage for running
+containers. The database stores the latest inventory snapshot; live activity is
+session-only and is not retained as event history. The agent does not send
+environment variables, logs, or container contents.
 
 CPU metrics are collected from Docker Engine's stats API and emitted as
 OpenTelemetry metrics when `OTEL_EXPORTER_OTLP_ENDPOINT` or

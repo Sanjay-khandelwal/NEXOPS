@@ -149,17 +149,17 @@ func (r *AgentRepository) RecordHeartbeatWithInventory(
 	version, runtimeStatus string,
 	containers *[]domain.Container,
 	now time.Time,
-) (string, error) {
+) (domain.HeartbeatIdentity, error) {
 	var inventoryJSON []byte
 	if containers != nil {
 		var err error
 		inventoryJSON, err = json.Marshal(*containers)
 		if err != nil {
-			return "", fmt.Errorf("encode container inventory: %w", err)
+			return domain.HeartbeatIdentity{}, fmt.Errorf("encode container inventory: %w", err)
 		}
 	}
 
-	var organizationID string
+	var identity domain.HeartbeatIdentity
 	err := r.db.QueryRowContext(ctx, `
 		UPDATE managed_agents
 		SET version = $2,
@@ -171,15 +171,18 @@ func (r *AgentRepository) RecordHeartbeatWithInventory(
 				ELSE $5
 			END
 		WHERE credential_hash = $1 AND revoked_at IS NULL
-		RETURNING organization_id::text
-	`, credentialHash, version, runtimeStatus, inventoryJSON, now).Scan(&organizationID)
+		RETURNING organization_id::text, id::text
+	`, credentialHash, version, runtimeStatus, inventoryJSON, now).Scan(
+		&identity.OrganizationID,
+		&identity.AgentID,
+	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", domain.ErrAgentCredentialRejected
+			return domain.HeartbeatIdentity{}, domain.ErrAgentCredentialRejected
 		}
-		return "", fmt.Errorf("record agent heartbeat: %w", err)
+		return domain.HeartbeatIdentity{}, fmt.Errorf("record agent heartbeat: %w", err)
 	}
-	return organizationID, nil
+	return identity, nil
 }
 
 func (r *AgentRepository) ListAgents(ctx context.Context, organizationID string) ([]domain.Agent, error) {

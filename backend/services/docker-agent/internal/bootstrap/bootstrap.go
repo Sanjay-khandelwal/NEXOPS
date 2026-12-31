@@ -14,6 +14,7 @@ import (
 
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/application"
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/config"
+	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/domain"
 	dockerclient "github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/infrastructure/docker"
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/registration"
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/telemetry"
@@ -128,7 +129,7 @@ func reportHeartbeats(
 		cancelPing()
 
 		heartbeatCtx, cancelHeartbeat := context.WithTimeout(ctx, 5*time.Second)
-		if err := manager.Heartbeat(heartbeatCtx, credentials, version, runtimeStatus, nil); err != nil {
+		if err := manager.Heartbeat(heartbeatCtx, credentials, version, runtimeStatus, nil, nil); err != nil {
 			slog.Warn("send agent heartbeat", "error", err)
 		}
 		cancelHeartbeat()
@@ -150,14 +151,17 @@ func reportContainerEvents(
 	version string,
 ) {
 	var inventoryMu sync.Mutex
+	containerEvents := make(chan dockerclient.ContainerEvent, 128)
+	inventoryRequests := make(chan struct{}, 1)
+
 	reportInventory := func() {
 		inventoryMu.Lock()
 		defer inventoryMu.Unlock()
 
-		inventoryCtx, cancelInventory := context.WithTimeout(ctx, 10*time.Second)
-		defer cancelInventory()
+		collectionCtx, cancelCollection := context.WithTimeout(ctx, 20*time.Second)
+		defer cancelCollection()
 
-		containers, err := docker.DiscoverContainers(inventoryCtx, true)
+		containers, err := docker.DiscoverContainers(collectionCtx, true)
 		if err != nil {
 			slog.Warn("discover Docker container inventory", "error", err)
 			return
@@ -166,16 +170,49 @@ func reportContainerEvents(
 			containerMetrics.Record(containers)
 		}
 		if manager != nil {
+			heartbeatCtx, cancelHeartbeat := context.WithTimeout(ctx, 10*time.Second)
 			if err := manager.Heartbeat(
-				inventoryCtx,
+				heartbeatCtx,
 				credentials,
 				version,
 				"connected",
 				&containers,
+				nil,
 			); err != nil {
 				slog.Warn("report Docker container inventory", "error", err)
 			}
+			cancelHeartbeat()
 		}
+	}
+
+	if manager != nil {
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case event := <-containerEvents:
+					heartbeatCtx, cancelHeartbeat := context.WithTimeout(ctx, 10*time.Second)
+					err := manager.Heartbeat(
+						heartbeatCtx,
+						credentials,
+						version,
+						"connected",
+						nil,
+						&domain.ContainerEvent{
+							Action:        event.Action,
+							ContainerID:   event.ContainerID,
+							ContainerName: event.ContainerName,
+							OccurredAt:    event.OccurredAt,
+						},
+					)
+					cancelHeartbeat()
+					if err != nil {
+						slog.Warn("report Docker container event", "action", event.Action, "container_id", event.ContainerID, "error", err)
+					}
+				}
+			}
+		}()
 	}
 
 	go func() {
@@ -187,14 +224,26 @@ func reportContainerEvents(
 				return
 			case <-ticker.C:
 				reportInventory()
+			case <-inventoryRequests:
+				reportInventory()
 			}
 		}
 	}()
 
 	for {
 		reportInventory()
-		err := docker.WatchEvents(ctx, func(_, _, _ string) {
-			reportInventory()
+		err := docker.WatchEvents(ctx, func(event dockerclient.ContainerEvent) {
+			if manager != nil {
+				select {
+				case containerEvents <- event:
+				default:
+					slog.Warn("Docker container event queue is full; event was not reported", "action", event.Action, "container_id", event.ContainerID)
+				}
+			}
+			select {
+			case inventoryRequests <- struct{}{}:
+			default:
+			}
 		})
 		if ctx.Err() != nil {
 			return

@@ -35,6 +35,7 @@ type agentServiceStub struct {
 	listOrgID           string
 	heartbeatSeen       bool
 	heartbeatContainers *[]domain.Container
+	heartbeatEvent      *domain.ContainerEvent
 	subscribedOrgID     string
 }
 
@@ -67,15 +68,21 @@ func (s *agentServiceStub) Heartbeat(
 	_ context.Context,
 	_, _, _ string,
 	containers *[]domain.Container,
+	event *domain.ContainerEvent,
 ) error {
 	s.heartbeatSeen = true
 	s.heartbeatContainers = containers
+	s.heartbeatEvent = event
 	return nil
 }
 
 func (s *agentServiceStub) SubscribeInventory(organizationID string) (<-chan struct{}, func()) {
 	s.subscribedOrgID = organizationID
 	return make(chan struct{}), func() {}
+}
+
+func (s *agentServiceStub) SubscribeContainerEvents(string) (<-chan domain.ContainerEvent, func()) {
+	return make(chan domain.ContainerEvent), func() {}
 }
 
 func (s *agentServiceStub) List(_ context.Context, organizationID string) ([]domain.Agent, error) {
@@ -163,6 +170,31 @@ func TestManagerAcceptsHeartbeatContainerInventory(t *testing.T) {
 		len(*service.heartbeatContainers) != 1 ||
 		(*service.heartbeatContainers)[0].Name != "web" {
 		t.Fatalf("heartbeat containers = %+v", service.heartbeatContainers)
+	}
+}
+
+func TestManagerAcceptsDockerContainerEvent(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service := &agentServiceStub{}
+	router := NewManagerRouter(service, identityResolverStub{})
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/agents/heartbeat", strings.NewReader(
+		`{"event":{"action":"stop","container_id":"container-1","container_name":"web","occurred_at":"2026-12-31T06:00:00Z"}}`,
+	))
+	request.Header.Set("Authorization", "Bearer agent-credential")
+	request.Header.Set("X-Agent-Version", "v1")
+	request.Header.Set("X-Agent-Runtime-Status", "connected")
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusNoContent, recorder.Body.String())
+	}
+	if service.heartbeatEvent == nil ||
+		service.heartbeatEvent.Action != "stop" ||
+		service.heartbeatEvent.ContainerID != "container-1" {
+		t.Fatalf("heartbeat event = %+v", service.heartbeatEvent)
 	}
 }
 

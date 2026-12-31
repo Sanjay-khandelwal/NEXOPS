@@ -26,3 +26,16 @@ type Agent struct {
 	Containers           []Container `json:"containers"`
 	ContainerInventoryAt *time.Time  `json:"container_inventory_at,omitempty"`
 }
+
+type HeartbeatIdentity struct {
+	OrganizationID string
+	AgentID        string
+}
+
+type ContainerEvent struct {
+	AgentID       string    `json:"agent_id"`
+	Action        string    `json:"action"`
+	ContainerID   string    `json:"container_id"`
+	ContainerName string    `json:"container_name,omitempty"`
+	OccurredAt    time.Time `json:"occurred_at"`
+}

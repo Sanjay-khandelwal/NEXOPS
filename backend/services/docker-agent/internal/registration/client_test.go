@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/domain"
 )
@@ -95,7 +96,8 @@ func TestHeartbeatSendsCredentialAndRuntimeHealth(t *testing.T) {
 			t.Fatalf("heartbeat headers = %#v", r.Header)
 		}
 		var payload struct {
-			Containers []domain.Container `json:"containers"`
+			Containers []domain.Container     `json:"containers"`
+			Event      *domain.ContainerEvent `json:"event"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Fatal(err)
@@ -120,6 +122,45 @@ func TestHeartbeatSendsCredentialAndRuntimeHealth(t *testing.T) {
 		"v1",
 		"unreachable",
 		&containers,
+		nil,
+	); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHeartbeatSendsContainerEvent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Event *domain.ContainerEvent `json:"event"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.Event == nil ||
+			payload.Event.Action != "stop" ||
+			payload.Event.ContainerID != "container-1" {
+			t.Fatalf("heartbeat event = %+v", payload.Event)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	manager, err := NewClient(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := &domain.ContainerEvent{
+		Action:      "stop",
+		ContainerID: "container-1",
+		OccurredAt:  time.Date(2026, time.December, 31, 6, 0, 0, 0, time.UTC),
+	}
+	if err := manager.Heartbeat(
+		context.Background(),
+		Credentials{AgentID: "agent-1", Credential: "agent-secret"},
+		"v1",
+		"connected",
+		nil,
+		event,
 	); err != nil {
 		t.Fatal(err)
 	}

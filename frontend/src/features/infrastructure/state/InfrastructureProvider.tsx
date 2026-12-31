@@ -4,10 +4,12 @@ import {
   listManagedAgents,
   listOrganizationIds,
   type ManagedAgent,
+  type ManagedContainerEvent,
   watchManagedAgentEvents,
 } from '../../agents/api/agentsApi'
 import { useAuth } from '../../auth/state/AuthContext'
 import {
+  createContainerEventActivity,
   detectInfrastructureActivity,
   type InfrastructureActivity,
 } from '../activity'
@@ -30,6 +32,7 @@ export function InfrastructureProvider() {
   const [activity, setActivity] = useState<InfrastructureActivity[]>([])
   const previousAgentsRef = useRef<ManagedAgent[]>([])
   const hasBaselineRef = useRef(false)
+  const liveUpdatesConnectedRef = useRef(false)
 
   const selectOrganization = useCallback((organizationId: string) => {
     previousAgentsRef.current = []
@@ -39,6 +42,7 @@ export function InfrastructureProvider() {
     setAgentsOrganizationId('')
     setAgentsLoadFailed(false)
     setLiveUpdatesConnected(false)
+    liveUpdatesConnectedRef.current = false
     setError(null)
     setSelectedOrganizationId(organizationId)
   }, [])
@@ -90,7 +94,11 @@ export function InfrastructureProvider() {
         const result = await listManagedAgents(session.access_token, selectedOrganizationId)
         if (active) {
           if (hasBaselineRef.current) {
-            const changes = detectInfrastructureActivity(previousAgentsRef.current, result)
+            const changes = detectInfrastructureActivity(
+              previousAgentsRef.current,
+              result,
+              !liveUpdatesConnectedRef.current,
+            )
             if (changes.length > 0) {
               setActivity((current) => [...changes, ...current].slice(0, 100))
             }
@@ -134,11 +142,22 @@ export function InfrastructureProvider() {
             controller.signal,
             () => {
               if (active) {
+                liveUpdatesConnectedRef.current = true
                 setLiveUpdatesConnected(true)
                 setLiveUpdateError(null)
               }
             },
             () => void refreshAgents(),
+            (event: ManagedContainerEvent) => {
+              if (!active) {
+                return
+              }
+              const agentName =
+                previousAgentsRef.current.find((agent) => agent.id === event.agent_id)?.name ??
+                event.agent_id
+              const activity = createContainerEventActivity(event, agentName)
+              setActivity((current) => [activity, ...current].slice(0, 100))
+            },
           )
           if (active) {
             throw new Error('Live update stream closed.')
@@ -148,6 +167,7 @@ export function InfrastructureProvider() {
             return
           }
           setLiveUpdatesConnected(false)
+          liveUpdatesConnectedRef.current = false
           setLiveUpdateError(errorMessage(watchError, 'Live updates disconnected.'))
           await waitBeforeReconnect()
         }
@@ -156,6 +176,7 @@ export function InfrastructureProvider() {
     void connectToLiveUpdates()
     return () => {
       active = false
+      liveUpdatesConnectedRef.current = false
       controller.abort()
     }
   }, [selectedOrganizationId, session])

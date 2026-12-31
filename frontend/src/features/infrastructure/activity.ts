@@ -1,4 +1,4 @@
-import type { ManagedAgent } from '../agents/api/agentsApi'
+import type { ManagedAgent, ManagedContainerEvent } from '../agents/api/agentsApi'
 
 export interface InfrastructureActivity {
   id: string
@@ -17,6 +17,7 @@ let activitySequence = 0
 export function detectInfrastructureActivity(
   previousAgents: ManagedAgent[],
   currentAgents: ManagedAgent[],
+  includeContainerChanges = true,
 ): InfrastructureActivity[] {
   const observedAt = new Date().toISOString()
   const previousById = new Map(previousAgents.map((agent) => [agent.id, agent]))
@@ -60,6 +61,10 @@ export function detectInfrastructureActivity(
         agent.runtime_status === 'connected' ? 'Docker connected' : 'Docker unreachable',
         `Docker runtime status changed from ${previousAgent.runtime_status} to ${agent.runtime_status}.`,
       )
+    }
+
+    if (!includeContainerChanges) {
+      continue
     }
 
     if (!previousAgent.container_inventory_at || !agent.container_inventory_at) {
@@ -159,4 +164,40 @@ export function detectInfrastructureActivity(
   }
 
   return events.reverse()
+}
+
+export function createContainerEventActivity(
+  event: ManagedContainerEvent,
+  agentName: string,
+): InfrastructureActivity {
+  activitySequence += 1
+  const actionTitle: Record<string, string> = {
+    create: 'Container created',
+    start: 'Container started',
+    stop: 'Container stopped',
+    die: 'Container exited',
+    destroy: 'Container removed',
+    rename: 'Container renamed',
+    restart: 'Container restarted',
+    pause: 'Container paused',
+    unpause: 'Container resumed',
+    update: 'Container updated',
+    kill: 'Container killed',
+    oom: 'Container ran out of memory',
+  }
+  const title = event.action.startsWith('health_status:')
+    ? 'Container health changed'
+    : (actionTitle[event.action] ?? 'Container event')
+
+  return {
+    id: `${event.agent_id}-${event.container_id}-${event.occurred_at}-${activitySequence}`,
+    observedAt: event.occurred_at,
+    agentId: event.agent_id,
+    agentName,
+    containerId: event.container_id,
+    containerName: event.container_name,
+    category: 'container',
+    title,
+    description: `Docker reported the "${event.action}" action.`,
+  }
 }

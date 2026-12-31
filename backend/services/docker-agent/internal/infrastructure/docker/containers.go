@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/domain"
+	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 )
+
+const maxConcurrentContainerEnrichment = 8
 
 func (c *Client) DiscoverContainers(ctx context.Context, all bool) ([]domain.Container, error) {
 	result, err := c.cli.ContainerList(ctx, client.ContainerListOptions{All: all})
@@ -42,33 +46,55 @@ func (c *Client) DiscoverContainers(ctx context.Context, all bool) ([]domain.Con
 			Status: item.Status,
 			Ports:  ports,
 		}
-
-		details, err := c.InspectContainer(ctx, item.ID)
-		if err != nil {
-			slog.Warn("inspect Docker container for monitoring metadata", "container_id", item.ID, "error", err)
-		} else {
-			entry.StartedAt = details.StartedAt
-			restartCount := details.RestartCount
-			entry.RestartCount = &restartCount
-			entry.Metrics = &domain.ContainerMetrics{CPU: details.CPU}
-		}
-
-		if entry.State == "running" {
-			stats, err := c.ContainerStats(ctx, item.ID)
-			if err != nil {
-				slog.Warn("collect Docker container resource metrics", "container_id", item.ID, "error", err)
-			} else {
-				if entry.Metrics == nil {
-					entry.Metrics = &domain.ContainerMetrics{}
-				}
-				if stats.CPU != nil && entry.Metrics.CPU != nil {
-					stats.CPU.LimitAvailable = entry.Metrics.CPU.LimitAvailable
-					stats.CPU.LimitCores = entry.Metrics.CPU.LimitCores
-				}
-				entry.Metrics = &stats
-			}
-		}
 		containers = append(containers, entry)
 	}
+
+	if len(containers) == 0 {
+		return containers, nil
+	}
+
+	workerCount := min(maxConcurrentContainerEnrichment, len(containers))
+	jobs := make(chan int, len(containers))
+	for index := range containers {
+		jobs <- index
+	}
+	close(jobs)
+
+	var workers sync.WaitGroup
+	workers.Add(workerCount)
+	for range workerCount {
+		go func() {
+			defer workers.Done()
+			for index := range jobs {
+				c.enrichContainer(ctx, result.Items[index], &containers[index])
+			}
+		}()
+	}
+	workers.Wait()
 	return containers, nil
+}
+
+func (c *Client) enrichContainer(ctx context.Context, item container.Summary, entry *domain.Container) {
+	details, err := c.InspectContainer(ctx, item.ID)
+	if err != nil {
+		slog.Warn("inspect Docker container for monitoring metadata", "container_id", item.ID, "error", err)
+	} else {
+		entry.StartedAt = details.StartedAt
+		restartCount := details.RestartCount
+		entry.RestartCount = &restartCount
+		entry.Metrics = &domain.ContainerMetrics{CPU: details.CPU}
+	}
+
+	if entry.State == "running" {
+		stats, err := c.ContainerStats(ctx, item.ID)
+		if err != nil {
+			slog.Warn("collect Docker container resource metrics", "container_id", item.ID, "error", err)
+		} else {
+			if stats.CPU != nil && entry.Metrics != nil && entry.Metrics.CPU != nil {
+				stats.CPU.LimitAvailable = entry.Metrics.CPU.LimitAvailable
+				stats.CPU.LimitCores = entry.Metrics.CPU.LimitCores
+			}
+			entry.Metrics = &stats
+		}
+	}
 }

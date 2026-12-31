@@ -17,6 +17,14 @@ export interface ManagedAgent {
   container_inventory_at?: string
 }
 
+export interface ManagedContainerEvent {
+  agent_id: string
+  action: string
+  container_id: string
+  container_name?: string
+  occurred_at: string
+}
+
 export interface ManagedContainer {
   id: string
   name: string
@@ -83,6 +91,18 @@ function isManagedAgent(value: unknown): value is ManagedAgent {
       (Array.isArray(value.containers) && value.containers.every(isManagedContainer))) &&
     (value.container_inventory_at === undefined ||
       typeof value.container_inventory_at === 'string')
+  )
+}
+
+function isManagedContainerEvent(value: unknown): value is ManagedContainerEvent {
+  return (
+    isRecord(value) &&
+    typeof value.agent_id === 'string' &&
+    typeof value.action === 'string' &&
+    typeof value.container_id === 'string' &&
+    (value.container_name === undefined || typeof value.container_name === 'string') &&
+    typeof value.occurred_at === 'string' &&
+    !Number.isNaN(Date.parse(value.occurred_at))
   )
 }
 
@@ -301,6 +321,7 @@ export async function watchManagedAgentEvents(
   signal: AbortSignal,
   onConnected: () => void,
   onInventoryUpdate: () => void,
+  onContainerEvent: (event: ManagedContainerEvent) => void,
 ): Promise<void> {
   const response = await fetchWithAuth(
     `/api/v1/agents/events?organization_id=${encodeURIComponent(organizationId)}`,
@@ -338,6 +359,22 @@ export async function watchManagedAgentEvents(
         .trim()
       if (eventName === 'container-inventory') {
         onInventoryUpdate()
+      } else if (eventName === 'container-activity') {
+        const data = event
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice('data:'.length).trimStart())
+          .join('\n')
+        let payload: unknown
+        try {
+          payload = JSON.parse(data)
+        } catch {
+          throw new Error('Agent Connector sent invalid container activity data.')
+        }
+        if (!isManagedContainerEvent(payload)) {
+          throw new Error('Agent Connector sent an invalid container activity event.')
+        }
+        onContainerEvent(payload)
       }
     }
   }

@@ -21,6 +21,13 @@ type Container struct {
 	Metrics      *ContainerMetrics `json:"metrics,omitempty"`
 }
 
+type ContainerEvent struct {
+	Action        string    `json:"action"`
+	ContainerID   string    `json:"container_id"`
+	ContainerName string    `json:"container_name,omitempty"`
+	OccurredAt    time.Time `json:"occurred_at"`
+}
+
 type ContainerMetrics struct {
 	SampledAt *time.Time      `json:"sampled_at,omitempty"`
 	CPU       *CPUMetrics     `json:"cpu,omitempty"`

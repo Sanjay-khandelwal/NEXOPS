@@ -70,11 +70,11 @@ func (r *agentRepositoryStub) RecordHeartbeatWithInventory(
 	_, _ string,
 	containers *[]domain.Container,
 	_ time.Time,
-) (string, error) {
+) (domain.HeartbeatIdentity, error) {
 	if containers != nil {
 		r.heartbeatContainers = append([]domain.Container(nil), (*containers)...)
 	}
-	return r.organizationID, nil
+	return domain.HeartbeatIdentity{OrganizationID: r.organizationID, AgentID: r.agent.ID}, nil
 }
 
 func (r *agentRepositoryStub) ListAgents(context.Context, string) ([]domain.Agent, error) {
@@ -174,7 +174,7 @@ func TestCreateEnrollmentRequiresOrganization(t *testing.T) {
 
 func TestHeartbeatRequiresKnownRuntimeStatus(t *testing.T) {
 	service := NewAgentService(&agentRepositoryStub{}, time.Minute, time.Minute)
-	err := service.Heartbeat(context.Background(), "credential", "v1", "unknown", nil)
+	err := service.Heartbeat(context.Background(), "credential", "v1", "unknown", nil, nil)
 	if !errors.Is(err, ErrInvalidAgentRuntimeStatus) {
 		t.Fatalf("error = %v, want ErrInvalidAgentRuntimeStatus", err)
 	}
@@ -216,7 +216,7 @@ func TestHeartbeatStoresContainerInventory(t *testing.T) {
 	containers[0].RestartCount = &restartCount
 	containers[0].Metrics.CPU.LimitCores = &cpuLimit
 
-	if err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers); err != nil {
+	if err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(repository.heartbeatContainers) != 1 || repository.heartbeatContainers[0].Name != "web" {
@@ -245,6 +245,47 @@ func TestHeartbeatStoresContainerInventory(t *testing.T) {
 	}
 }
 
+func TestHeartbeatPublishesAuthenticatedContainerEvent(t *testing.T) {
+	repository := &agentRepositoryStub{
+		organizationID: "org-1",
+		agent:          domain.Agent{ID: "agent-1"},
+	}
+	service := NewAgentService(repository, time.Minute, time.Minute)
+	updates, unsubscribe := service.SubscribeContainerEvents("org-1")
+	defer unsubscribe()
+	event := &domain.ContainerEvent{
+		Action:        "stop",
+		ContainerID:   "container-1",
+		ContainerName: "web",
+		OccurredAt:    time.Date(2026, time.December, 31, 6, 0, 0, 0, time.UTC),
+	}
+
+	if err := service.Heartbeat(context.Background(), "credential", "v1", "connected", nil, event); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-updates:
+		if got.AgentID != "agent-1" || got.Action != "stop" || got.ContainerID != "container-1" {
+			t.Fatalf("published event = %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("container event was not published")
+	}
+}
+
+func TestHeartbeatRejectsInvalidContainerEvent(t *testing.T) {
+	service := NewAgentService(&agentRepositoryStub{}, time.Minute, time.Minute)
+	event := &domain.ContainerEvent{
+		Action:      "exec_start",
+		ContainerID: "container-1",
+		OccurredAt:  time.Now().UTC(),
+	}
+	err := service.Heartbeat(context.Background(), "credential", "v1", "connected", nil, event)
+	if !errors.Is(err, ErrInvalidContainerEvent) {
+		t.Fatalf("error = %v, want ErrInvalidContainerEvent", err)
+	}
+}
+
 func TestHeartbeatRejectsInvalidContainerPort(t *testing.T) {
 	service := NewAgentService(&agentRepositoryStub{}, time.Minute, time.Minute)
 	containers := []domain.Container{{
@@ -252,7 +293,7 @@ func TestHeartbeatRejectsInvalidContainerPort(t *testing.T) {
 		Ports: []domain.ContainerPort{{PrivatePort: 80, Protocol: "invalid"}},
 	}}
 
-	err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers)
+	err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers, nil)
 	if !errors.Is(err, ErrInvalidContainerInventory) {
 		t.Fatalf("error = %v, want ErrInvalidContainerInventory", err)
 	}
@@ -267,7 +308,7 @@ func TestHeartbeatRejectsInvalidNestedCPUMetrics(t *testing.T) {
 		},
 	}}
 
-	err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers)
+	err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers, nil)
 	if !errors.Is(err, ErrInvalidContainerInventory) {
 		t.Fatalf("error = %v, want ErrInvalidContainerInventory", err)
 	}
@@ -277,7 +318,7 @@ func TestHeartbeatRejectsOversizedContainerInventory(t *testing.T) {
 	service := NewAgentService(&agentRepositoryStub{}, time.Minute, time.Minute)
 	containers := make([]domain.Container, maxReportedContainers+1)
 
-	err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers)
+	err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers, nil)
 	if !errors.Is(err, ErrInvalidContainerInventory) {
 		t.Fatalf("error = %v, want ErrInvalidContainerInventory", err)
 	}
