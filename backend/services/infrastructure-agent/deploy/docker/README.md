@@ -68,9 +68,15 @@ is returned only through the authenticated organization-scoped agent list.
 Live Docker activity is streamed to connected dashboard sessions and is not
 stored as event history.
 
+Container details graph cumulative received/transmitted bytes and sample-derived
+throughput, packet-error, and drop rates. Rate history is browser-session only.
+Docker packet errors are not application request failures; those require
+application instrumentation or tracing.
+
 Organization members can fetch recent container output with
 `GET /api/v1/agents/<agent UUID>/containers/<container ID>/logs?organization_id=<organization UUID>`.
 The Manager asks the agent for at most 100 lines and 64 KiB; the response is
-not persisted. Logs may contain secrets or personal data, so restrict
-organization membership accordingly. Environment variables and container
-contents are not collected.
+not persisted. Network rates in the UI are derived from container interface
+counters aggregated by name, not physical host-NIC totals. Logs may contain
+secrets or personal data, so restrict organization membership accordingly.
+Environment variables and container contents are not collected.

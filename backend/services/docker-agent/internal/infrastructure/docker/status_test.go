@@ -63,6 +63,9 @@ func TestContainerMetricsFromStatsCalculatesCPUAndGroupsMetrics(t *testing.T) {
 	}
 
 	metrics := containerMetricsFromStats(sample)
+	networkAvailable := metrics.Network != nil &&
+		metrics.Network.Available != nil &&
+		*metrics.Network.Available
 	if metrics.CPU == nil || !metrics.CPU.Sampled ||
 		metrics.CPU.UtilizationPercent != 100 ||
 		metrics.CPU.UserTimeSeconds != 1.5 ||
@@ -77,7 +80,7 @@ func TestContainerMetricsFromStatsCalculatesCPUAndGroupsMetrics(t *testing.T) {
 		t.Fatalf("memory metrics = %+v", metrics.Memory)
 	}
 	if metrics.Network == nil ||
-		!metrics.Network.Available ||
+		!networkAvailable ||
 		metrics.Network.ReceivedBytes != 150 ||
 		metrics.Network.SentBytes != 100 ||
 		metrics.Network.ReceivedPackets != 15 ||
@@ -103,24 +106,24 @@ func TestContainerMetricsFromStatsCalculatesCPUAndGroupsMetrics(t *testing.T) {
 	if metrics.SampledAt == nil || !metrics.SampledAt.Equal(now) {
 		t.Fatalf("sample timestamp = %v, want %v", metrics.SampledAt, now)
 	}
+}
 
-	func TestDiskIOMetricsFromWindowsStats(t *testing.T) {
-		metrics := diskIOMetricsFromStats(container.StatsResponse{
-			OSType: "windows",
-			StorageStats: container.StorageStats{
-				ReadSizeBytes:        2048,
-				WriteSizeBytes:       1024,
-				ReadCountNormalized:  12,
-				WriteCountNormalized: 7,
-			},
-		})
-		if !metrics.Available ||
-			!metrics.OperationsAvailable ||
-			metrics.ReadBytes != 2048 ||
-			metrics.WriteBytes != 1024 ||
-			metrics.ReadOperations != 12 ||
-			metrics.WriteOperations != 7 {
-			t.Fatalf("Windows disk I/O metrics = %+v", metrics)
-		}
+func TestDiskIOMetricsFromWindowsStats(t *testing.T) {
+	metrics := diskIOMetricsFromStats(container.StatsResponse{
+		OSType: "windows",
+		StorageStats: container.StorageStats{
+			ReadSizeBytes:        2048,
+			WriteSizeBytes:       1024,
+			ReadCountNormalized:  12,
+			WriteCountNormalized: 7,
+		},
+	})
+	if !metrics.Available ||
+		!metrics.OperationsAvailable ||
+		metrics.ReadBytes != 2048 ||
+		metrics.WriteBytes != 1024 ||
+		metrics.ReadOperations != 12 ||
+		metrics.WriteOperations != 7 {
+		t.Fatalf("Windows disk I/O metrics = %+v", metrics)
 	}
 }

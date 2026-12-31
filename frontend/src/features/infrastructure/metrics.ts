@@ -10,7 +10,7 @@ export function getInfrastructureMetrics(agents: ManagedAgent[]) {
   const entries = getContainerEntries(agents)
   const running = entries.filter(({ container }) => container.state === 'running')
   const sampled = running.filter(({ container }) => container.metrics?.cpu?.sampled === true)
-  const cpuPercent = sampled.reduce(
+  const cpuCorePercent = sampled.reduce(
     (total, { container }) => total + (container.metrics?.cpu?.utilization_percent ?? 0),
     0,
   )
@@ -26,8 +26,9 @@ export function getInfrastructureMetrics(agents: ManagedAgent[]) {
           : count,
       0,
     )
-    return total + hostCpuCount * 100
+    return total + hostCpuCount
   }, 0)
+  const cpuPercent = cpuCapacity > 0 ? cpuCorePercent / cpuCapacity : 0
   const connectedHosts = agents.filter(
     (agent) => agent.status === 'online' && agent.runtime_status === 'connected',
   ).length
@@ -56,22 +57,6 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) {
     return `${bytes} B`
   }
-
-  export function formatDuration(seconds: number | undefined): string {
-    if (seconds === undefined) {
-      return '—'
-    }
-    if (seconds < 60) {
-      return `${seconds.toFixed(1)}s`
-    }
-    const minutes = Math.floor(seconds / 60)
-    const remainingSeconds = Math.floor(seconds % 60)
-    if (minutes < 60) {
-      return `${minutes}m ${remainingSeconds}s`
-    }
-    const hours = Math.floor(minutes / 60)
-    return `${hours}h ${minutes % 60}m`
-  }
   const units = ['KB', 'MB', 'GB', 'TB']
   let value = bytes / 1024
   let index = 0
@@ -80,4 +65,20 @@ export function formatBytes(bytes: number): string {
     index += 1
   }
   return `${value.toFixed(1)} ${units[index]}`
+}
+
+export function formatDuration(seconds: number | undefined): string {
+  if (seconds === undefined) {
+    return '—'
+  }
+  if (seconds < 60) {
+    return `${seconds.toFixed(1)}s`
+  }
+  const minutes = Math.floor(seconds / 60)
+  const remainingSeconds = Math.floor(seconds % 60)
+  if (minutes < 60) {
+    return `${minutes}m ${remainingSeconds}s`
+  }
+  const hours = Math.floor(minutes / 60)
+  return `${hours}h ${minutes % 60}m`
 }

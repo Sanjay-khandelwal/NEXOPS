@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { WorkspaceLayout } from '../../components/layout/WorkspaceLayout'
 import { WorkspaceHeaderActions } from '../../components/layout/WorkspaceHeaderActions'
 import { NetworkTrafficChart } from '../../features/infrastructure/components/NetworkTrafficChart'
@@ -7,8 +7,6 @@ import { EmptyState, LoadingState } from '../../features/infrastructure/componen
 import {
   formatNetworkRate,
   getHostNetworkSnapshot,
-  recordHostNetworkSnapshot,
-  type NetworkHistoryByAgent,
 } from '../../features/infrastructure/networkHistory'
 import { useInfrastructure } from '../../features/infrastructure/state/InfrastructureContext'
 
@@ -20,27 +18,17 @@ export function NetworkMonitorPage() {
     selectedAgentId,
     selectAgent,
     liveUpdatesConnected,
+    networkHistory,
   } = useInfrastructure()
   const selectedAgent = agents.find((agent) => agent.id === selectedAgentId)
-  const [history, setHistory] = useState<NetworkHistoryByAgent>({})
   const [query, setQuery] = useState('')
-  const [selectedInterfaces, setSelectedInterfaces] = useState<string[]>([])
-  const selectedHistory = selectedAgentId ? history[selectedAgentId] : undefined
+  const [interfaceSelection, setInterfaceSelection] = useState<Record<string, string[]>>({})
+  const selectedHistory = selectedAgentId ? networkHistory[selectedAgentId] : undefined
   const interfaceKey = (selectedHistory?.interfaces ?? []).map((item) => item.name).join('|')
-
-  useEffect(() => {
-    if (!selectedAgent) {
-      return
-    }
-    const snapshot = getHostNetworkSnapshot(selectedAgent)
-    if (snapshot) {
-      setHistory((current) => recordHostNetworkSnapshot(current, selectedAgent.id, snapshot))
-    }
-  }, [selectedAgent])
-
-  useEffect(() => {
-    setSelectedInterfaces(interfaceKey ? interfaceKey.split('|') : [])
-  }, [selectedAgentId, interfaceKey])
+  const interfaceNames = interfaceKey ? interfaceKey.split('|') : []
+  const selectedInterfaces = selectedAgentId
+    ? interfaceSelection[selectedAgentId] ?? interfaceNames
+    : []
 
   const filteredAgents = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase()
@@ -55,40 +43,48 @@ export function NetworkMonitorPage() {
   )
 
   function toggleInterface(name: string) {
-    setSelectedInterfaces((current) =>
-      current.includes(name)
-        ? current.filter((item) => item !== name)
-        : [...current, name],
-    )
+    if (!selectedAgentId) {
+      return
+    }
+    setInterfaceSelection((current) => {
+      const currentSelection = current[selectedAgentId] ?? interfaceNames
+      return {
+        ...current,
+        [selectedAgentId]: currentSelection.includes(name)
+          ? currentSelection.filter((item) => item !== name)
+          : [...currentSelection, name],
+      }
+    })
   }
 
   return (
     <WorkspaceLayout
       activeSection="network"
       contentWidth="wide"
-      headerActions={<WorkspaceHeaderActions />}
+      headerActions={<WorkspaceHeaderActions dark />}
+      theme="dark"
     >
       <div className="space-y-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-800">Infrastructure / Network</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Network monitor</h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Live interface traffic derived from Docker network byte counters.
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Infrastructure / Network</p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white">Network monitor</h1>
+            <p className="mt-1 text-sm text-slate-400">
+              Live container-interface traffic derived from Docker network byte counters.
             </p>
           </div>
           <div className="flex items-center gap-2 text-xs">
             <span className={`size-2 rounded-full ${liveUpdatesConnected ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-            <span className="text-slate-600">{liveUpdatesConnected ? 'Live updates connected' : 'Reconnecting to live updates'}</span>
+            <span className="text-slate-300">{liveUpdatesConnected ? 'Live updates connected' : 'Reconnecting to live updates'}</span>
           </div>
         </div>
 
         {isLoading ? (
-          <LoadingState />
+          <LoadingState dark />
         ) : !selectedOrganizationId ? (
-          <EmptyState title="No organization selected" description="This account is not linked to an active organization." />
+          <EmptyState dark title="No organization selected" description="This account is not linked to an active organization." />
         ) : agents.length === 0 ? (
-          <EmptyState title="No Docker hosts" description="Connect a Docker host before monitoring interface traffic." />
+          <EmptyState dark title="No Docker hosts" description="Connect a Docker host before monitoring interface traffic." />
         ) : (
           <div className="grid gap-4 xl:grid-cols-[270px_minmax(0,1fr)]">
             <aside className="overflow-hidden rounded-xl border border-slate-700 bg-[#0b1020] text-slate-100">
@@ -147,9 +143,9 @@ export function NetworkMonitorPage() {
                   Select a host from the list to inspect its live network interfaces.
                 </div>
               ) : selectedAgent.runtime !== 'docker' ? (
-                <div className="rounded-xl border border-slate-200 bg-white p-6">
-                  <h2 className="font-semibold text-slate-950">Runtime telemetry unavailable</h2>
-                  <p className="mt-1 text-sm text-slate-500">
+                <div className="rounded-xl border border-slate-700 bg-[#0b1020] p-6">
+                  <h2 className="font-semibold text-slate-100">Runtime telemetry unavailable</h2>
+                  <p className="mt-1 text-sm text-slate-400">
                     Network monitoring currently requires a Docker agent. {selectedAgent.runtime} collection is not enabled.
                   </p>
                 </div>
@@ -189,16 +185,16 @@ export function NetworkMonitorPage() {
                     </div>
                   </section>
 
-                  <section className="rounded-xl border border-slate-200 bg-white p-4">
+                  <section className="rounded-xl border border-slate-700 bg-[#0b1020] p-4 text-slate-100">
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <div>
-                        <h2 className="text-sm font-semibold text-slate-900">Interfaces</h2>
-                        <p className="mt-1 text-xs text-slate-500">Choose which interfaces to plot.</p>
+                        <h2 className="text-sm font-semibold text-slate-100">Interfaces</h2>
+                        <p className="mt-1 text-xs text-slate-400">Choose which container interfaces to plot.</p>
                       </div>
-                      <p className="text-xs text-slate-500">RX = inbound · TX = outbound</p>
+                      <p className="text-xs text-slate-400">RX = inbound · TX = outbound</p>
                     </div>
                     {(selectedHistory?.interfaces ?? []).length === 0 ? (
-                      <p className="mt-4 text-sm text-slate-500">No interface counters reported yet.</p>
+                      <p className="mt-4 text-sm text-slate-400">No interface counters reported yet.</p>
                     ) : (
                       <div className="mt-3 flex flex-wrap gap-2">
                         {selectedHistory?.interfaces.map((item) => (
@@ -206,8 +202,8 @@ export function NetworkMonitorPage() {
                             aria-pressed={selectedInterfaces.includes(item.name)}
                             className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                               selectedInterfaces.includes(item.name)
-                                ? 'border-cyan-800 bg-cyan-50 text-cyan-950'
-                                : 'border-slate-300 text-slate-600 hover:bg-slate-50'
+                                ? 'border-cyan-700 bg-[#14253b] text-cyan-100'
+                                : 'border-slate-700 text-slate-400 hover:bg-[#11182a] hover:text-slate-100'
                             }`}
                             key={item.name}
                             onClick={() => toggleInterface(item.name)}
@@ -228,13 +224,13 @@ export function NetworkMonitorPage() {
                     />
                   ))}
                   {selectedHistory && displayedInterfaces.length === 0 && (
-                    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+                    <div className="rounded-xl border border-dashed border-slate-700 bg-[#0b1020] p-8 text-center text-sm text-slate-400">
                       Select at least one interface to show its traffic.
                     </div>
                   )}
                   <p className="text-xs leading-5 text-slate-500">
                     Rates are calculated from cumulative Docker counters. Samples and charts remain in this browser session; historical data is not persisted.
-                    Per-interface visibility depends on the Docker network driver.
+                    Counters are grouped by interface name across this host’s containers; they are not physical host-NIC totals.
                   </p>
                 </>
               )}

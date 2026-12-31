@@ -17,9 +17,9 @@ export function HostOverviewPage() {
           detail="Current inventory"
         />
         <MetricCard
-          label="Aggregate CPU"
-          value={metrics.sampledContainers > 0 ? `${metrics.cpuPercent.toFixed(1)}%` : '—'}
-          detail={metrics.cpuCapacity > 0 ? `of ${metrics.cpuCapacity}% host capacity` : 'No current samples'}
+          label="Host CPU utilization"
+          value={metrics.cpuCapacity > 0 ? `${metrics.cpuPercent.toFixed(1)}%` : '—'}
+          detail={metrics.cpuCapacity > 0 ? `of ${metrics.cpuCapacity} host cores` : 'No current samples'}
         />
         <MetricCard
           label="Container memory"

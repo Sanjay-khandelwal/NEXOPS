@@ -81,7 +81,7 @@ func (c *Client) InspectContainer(ctx context.Context, id string) (ContainerDeta
 		details.State = string(container.State.Status)
 		details.StartedAt = container.State.StartedAt
 		if container.State.Health != nil {
-			details.HealthStatus = container.State.Health.Status
+			details.HealthStatus = string(container.State.Health.Status)
 		}
 	}
 

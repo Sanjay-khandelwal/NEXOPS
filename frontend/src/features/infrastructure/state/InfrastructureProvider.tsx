@@ -14,6 +14,7 @@ import {
   detectInfrastructureActivity,
   type InfrastructureActivity,
 } from '../activity'
+import { getHostNetworkSnapshot, recordHostNetworkSnapshot, type NetworkHistoryByAgent } from '../networkHistory'
 import {
   InfrastructureContext,
   type InfrastructureContextValue,
@@ -25,6 +26,7 @@ export function InfrastructureProvider() {
   const [selectedOrganizationId, setSelectedOrganizationId] = useState('')
   const [selectedAgentId, setSelectedAgentId] = useState('')
   const [agents, setAgents] = useState<ManagedAgent[]>([])
+  const [networkHistory, setNetworkHistory] = useState<NetworkHistoryByAgent>({})
   const [agentsOrganizationId, setAgentsOrganizationId] = useState('')
   const [loadingOrganizations, setLoadingOrganizations] = useState(true)
   const [agentsLoadFailed, setAgentsLoadFailed] = useState(false)
@@ -42,6 +44,7 @@ export function InfrastructureProvider() {
     setActivity([])
     setAgents([])
     setAgentsOrganizationId('')
+    setNetworkHistory({})
     setSelectedAgentId('')
     setAgentsLoadFailed(false)
     setLiveUpdatesConnected(false)
@@ -136,6 +139,14 @@ export function InfrastructureProvider() {
           }
           previousAgentsRef.current = result
           setAgents(result)
+          setNetworkHistory((current) =>
+            result.reduce((history, agent) => {
+              const snapshot = getHostNetworkSnapshot(agent)
+              return snapshot
+                ? recordHostNetworkSnapshot(history, agent.id, snapshot)
+                : history
+            }, current),
+          )
           setAgentsOrganizationId(selectedOrganizationId)
           setAgentsLoadFailed(false)
           setError(null)
@@ -210,19 +221,14 @@ export function InfrastructureProvider() {
     }
   }, [selectedOrganizationId, session])
 
-  useEffect(() => {
-    if (selectedAgentId && !agents.some((agent) => agent.id === selectedAgentId)) {
-      setSelectedAgentId('')
-    }
-  }, [agents, selectedAgentId])
-
   const value: InfrastructureContextValue = {
     organizationIds,
     selectedOrganizationId,
     selectOrganization,
-    selectedAgentId,
+    selectedAgentId: agents.some((agent) => agent.id === selectedAgentId) ? selectedAgentId : '',
     selectAgent,
     agents,
+    networkHistory,
     setContainerControlEnabled: updateContainerControl,
     isLoading:
       loadingOrganizations ||

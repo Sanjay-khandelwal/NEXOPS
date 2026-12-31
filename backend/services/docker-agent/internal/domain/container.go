@@ -71,16 +71,16 @@ type MemoryMetrics struct {
 }
 
 type NetworkMetrics struct {
-	Available        bool                          `json:"available"`
-	ReceivedBytes    uint64                        `json:"received_bytes"`
-	SentBytes        uint64                        `json:"sent_bytes"`
-	ReceivedPackets  uint64                        `json:"received_packets"`
-	SentPackets      uint64                        `json:"sent_packets"`
-	ReceivedErrors   uint64                        `json:"received_errors"`
-	SentErrors       uint64                        `json:"sent_errors"`
-	ReceivedDropped  uint64                        `json:"received_dropped"`
-	SentDropped      uint64                        `json:"sent_dropped"`
-	Interfaces       []NetworkInterfaceMetrics    `json:"interfaces,omitempty"`
+	Available       *bool                     `json:"available,omitempty"`
+	ReceivedBytes   uint64                    `json:"received_bytes"`
+	SentBytes       uint64                    `json:"sent_bytes"`
+	ReceivedPackets uint64                    `json:"received_packets"`
+	SentPackets     uint64                    `json:"sent_packets"`
+	ReceivedErrors  uint64                    `json:"received_errors"`
+	SentErrors      uint64                    `json:"sent_errors"`
+	ReceivedDropped uint64                    `json:"received_dropped"`
+	SentDropped     uint64                    `json:"sent_dropped"`
+	Interfaces      []NetworkInterfaceMetrics `json:"interfaces,omitempty"`
 }
 
 type NetworkInterfaceMetrics struct {
@@ -96,10 +96,10 @@ type NetworkInterfaceMetrics struct {
 }
 
 type DiskIOMetrics struct {
-	Available       bool   `json:"available"`
-	OperationsAvailable bool `json:"operations_available"`
-	ReadBytes       uint64 `json:"read_bytes"`
-	WriteBytes      uint64 `json:"write_bytes"`
-	ReadOperations  uint64 `json:"read_operations"`
-	WriteOperations uint64 `json:"write_operations"`
+	Available           bool   `json:"available"`
+	OperationsAvailable bool   `json:"operations_available"`
+	ReadBytes           uint64 `json:"read_bytes"`
+	WriteBytes          uint64 `json:"write_bytes"`
+	ReadOperations      uint64 `json:"read_operations"`
+	WriteOperations     uint64 `json:"write_operations"`
 }

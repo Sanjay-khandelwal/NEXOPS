@@ -24,3 +24,59 @@ button,
 input {
   font: inherit;
 }
+
+.workspace-theme-dark {
+  color-scheme: dark;
+}
+
+.workspace-theme-dark .bg-white {
+  background-color: #0b1020;
+}
+
+.workspace-theme-dark .bg-slate-50 {
+  background-color: #111827;
+}
+
+.workspace-theme-dark .bg-slate-100 {
+  background-color: #1e293b;
+}
+
+.workspace-theme-dark .text-slate-950,
+.workspace-theme-dark .text-slate-900 {
+  color: #f8fafc;
+}
+
+.workspace-theme-dark .text-slate-800,
+.workspace-theme-dark .text-slate-700 {
+  color: #e2e8f0;
+}
+
+.workspace-theme-dark .text-slate-600 {
+  color: #cbd5e1;
+}
+
+.workspace-theme-dark .text-slate-500,
+.workspace-theme-dark .text-slate-400 {
+  color: #94a3b8;
+}
+
+.workspace-theme-dark .border-slate-100,
+.workspace-theme-dark .divide-slate-100 > :not(:last-child) {
+  border-color: #1e293b;
+}
+
+.workspace-theme-dark .border-slate-200,
+.workspace-theme-dark .border-slate-300,
+.workspace-theme-dark .divide-slate-200 > :not(:last-child) {
+  border-color: #334155;
+}
+
+.workspace-theme-dark tr:hover {
+  background-color: #111827;
+}
+
+.workspace-theme-dark [class~="hover:bg-slate-50"]:hover,
+.workspace-theme-dark [class~="hover:bg-slate-50/70"]:hover,
+.workspace-theme-dark [class~="hover:bg-slate-100"]:hover {
+  background-color: #1e293b;
+}

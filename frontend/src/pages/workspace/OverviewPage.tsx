@@ -61,11 +61,11 @@ export function WorkspacePage() {
                 detail="across connected Docker hosts"
               />
               <MetricCard
-                label="Container CPU"
-                value={metrics.sampledContainers > 0 ? `${metrics.cpuPercent.toFixed(1)}%` : '—'}
+                label="Fleet CPU utilization"
+                value={metrics.cpuCapacity > 0 ? `${metrics.cpuPercent.toFixed(1)}%` : '—'}
                 detail={
                   metrics.cpuCapacity > 0
-                    ? `of ${metrics.cpuCapacity}% across sampled hosts`
+                    ? `of ${metrics.cpuCapacity} host cores`
                     : `${metrics.sampledContainers} current samples`
                 }
               />

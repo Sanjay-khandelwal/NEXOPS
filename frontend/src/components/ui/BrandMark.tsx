@@ -1,6 +1,6 @@
 import nexOpsLogo from '../../assets/image.png'
 
-export function BrandMark() {
+export function BrandMark({ dark = false }: { dark?: boolean }) {
   return (
     <div className="inline-flex items-center gap-3">
       <span
@@ -13,7 +13,9 @@ export function BrandMark() {
           src={nexOpsLogo}
         />
       </span>
-      <span className="text-xl font-semibold tracking-tight">NexOps</span>
+      <span className={`text-xl font-semibold tracking-tight ${dark ? 'text-white' : 'text-slate-950'}`}>
+        NexOps
+      </span>
     </div>
   )
 }

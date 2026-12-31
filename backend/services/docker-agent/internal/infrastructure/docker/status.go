@@ -45,7 +45,7 @@ func containerMetricsFromStats(sample container.StatsResponse) domain.ContainerM
 			LimitBytes: sample.MemoryStats.Limit,
 		},
 		Network: &domain.NetworkMetrics{},
-		DiskIO:   diskIOMetricsFromStats(sample),
+		DiskIO:  diskIOMetricsFromStats(sample),
 	}
 	if !sample.Read.IsZero() {
 		readAt := sample.Read
@@ -89,7 +89,6 @@ func containerMetricsFromStats(sample container.StatsResponse) domain.ContainerM
 	}
 
 	for name, network := range sample.Networks {
-		metrics.Network.Available = true
 		metrics.Network.ReceivedBytes += network.RxBytes
 		metrics.Network.SentBytes += network.TxBytes
 		metrics.Network.ReceivedPackets += network.RxPackets
@@ -113,6 +112,8 @@ func containerMetricsFromStats(sample container.StatsResponse) domain.ContainerM
 	sort.Slice(metrics.Network.Interfaces, func(i, j int) bool {
 		return metrics.Network.Interfaces[i].Name < metrics.Network.Interfaces[j].Name
 	})
+	networkAvailable := len(sample.Networks) > 0
+	metrics.Network.Available = &networkAvailable
 
 	return metrics
 }

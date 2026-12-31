@@ -29,9 +29,9 @@ export function HostCard({ agent }: { agent: ManagedAgent }) {
           </dd>
         </div>
         <div>
-          <dt className="text-slate-500">Aggregate CPU</dt>
+          <dt className="text-slate-500">Host CPU utilization</dt>
           <dd className="mt-1 font-semibold tabular-nums text-slate-900">
-            {metrics.sampledContainers > 0 ? `${metrics.cpuPercent.toFixed(1)}%` : '—'}
+            {metrics.cpuCapacity > 0 ? `${metrics.cpuPercent.toFixed(1)}%` : '—'}
           </dd>
         </div>
         <div>

@@ -7,8 +7,8 @@ restart, health, and removal) and forwards each action with its Docker timestamp
 to the workspace live-activity stream. It also refreshes inventory on events and
 samples resource metrics every 15 seconds. The authorized workspace dashboard
 receives container IDs, names, images, state, health, port mappings, start times,
-restart counts, CPU, memory, network bytes/packets/errors/drops by interface,
-and disk read/write counters when Docker reports them. The database stores the
+restart counts, CPU, memory, container-network bytes/packets/errors/drops by
+interface, and disk read/write counters when Docker reports them. The database stores the
 latest inventory snapshot; live activity is session-only and is not retained as
 event history.
 

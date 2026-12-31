@@ -93,11 +93,11 @@ export function NetworkTrafficChart({
                       borderRadius: 8,
                       color: '#e2e8f0',
                     }}
-                    formatter={(value: number | string, name: string) => [
-                      formatNetworkRate(Number(value)),
+                    formatter={(value, name) => [
+                      formatNetworkRate(Number(value ?? 0)),
                       name === 'receivedBytesPerSecond' ? 'RX / In' : 'TX / Out',
                     ]}
-                    labelFormatter={(value: number) => formatSampleTime(value)}
+                    labelFormatter={(value) => formatSampleTime(Number(value))}
                   />
                   <Legend
                     formatter={(value: string) =>

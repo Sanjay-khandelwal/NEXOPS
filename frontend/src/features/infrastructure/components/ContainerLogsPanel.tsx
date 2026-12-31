@@ -61,7 +61,9 @@ export function ContainerLogsPanel({
       </button>
       {open && (
         <div className="mt-2 min-w-72 max-w-xl rounded-lg border border-slate-200 bg-slate-950 p-3 text-slate-100">
-          <p className="mb-2 text-[11px] text-slate-400">Latest 100 lines · fetched on demand · not retained</p>
+          <p className="mb-2 text-[11px] text-slate-400">
+            Latest 100 stdout/stderr lines · fetched on demand · not retained
+          </p>
           {error ? (
             <div className="space-y-2">
               <p className="text-xs text-rose-300" role="alert">{error}</p>

@@ -73,6 +73,12 @@ export function ContainerMetricsPage() {
         </MetricSection>
       </section>
 
+      <MetricSection title="Application telemetry">
+        <DetailRow label="Request failure rate" value="Unavailable — application instrumentation is not connected" />
+        <DetailRow label="Distributed trace errors" value="Unavailable — no tracing source is connected" />
+        <DetailRow label="Root-cause analysis" value="Unavailable — no correlated application traces" />
+      </MetricSection>
+
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-5 py-4">
           <h2 className="font-semibold text-slate-950">Network interfaces</h2>

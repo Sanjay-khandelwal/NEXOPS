@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from './features/auth/components/ProtectedRoute'
 import { AuthProvider } from './features/auth/state/AuthProvider'
@@ -12,17 +13,26 @@ import { WorkspaceHostsPage } from './pages/workspace/HostsPage'
 import { WorkspaceHostDetailPage } from './pages/workspace/HostDetailPage'
 import { WorkspaceContainersPage } from './pages/workspace/ContainersPage'
 import { WorkspaceActivityPage } from './pages/workspace/ActivityPage'
-import { NetworkMonitorPage } from './pages/workspace/NetworkMonitorPage'
 import { HostOverviewPage } from './pages/workspace/hosts/HostOverviewPage'
 import { HostContainersPage } from './pages/workspace/hosts/HostContainersPage'
 import { HostActivityPage } from './pages/workspace/hosts/HostActivityPage'
 import { HostSettingsPage } from './pages/workspace/hosts/HostSettingsPage'
 import { WorkspaceContainerDetailPage } from './pages/workspace/ContainerDetailPage'
-import { ContainerOverviewPage } from './pages/workspace/containers/ContainerOverviewPage'
 import { ContainerMetricsPage } from './pages/workspace/containers/ContainerMetricsPage'
 import { ContainerLogsPage } from './pages/workspace/containers/ContainerLogsPage'
 import { ContainerControlsPage } from './pages/workspace/containers/ContainerControlsPage'
 import { InfrastructureProvider } from './features/infrastructure/state/InfrastructureProvider'
+
+const NetworkMonitorPage = lazy(() =>
+  import('./pages/workspace/NetworkMonitorPage').then((module) => ({
+    default: module.NetworkMonitorPage,
+  })),
+)
+const ContainerOverviewPage = lazy(() =>
+  import('./pages/workspace/containers/ContainerOverviewPage').then((module) => ({
+    default: module.ContainerOverviewPage,
+  })),
+)
 
 export default function App() {
   return (
@@ -44,9 +54,23 @@ export default function App() {
                 <Route path="settings" element={<HostSettingsPage />} />
               </Route>
               <Route path="/workspace/containers" element={<WorkspaceContainersPage />} />
-              <Route path="/workspace/network" element={<NetworkMonitorPage />} />
+              <Route
+                path="/workspace/network"
+                element={
+                  <Suspense fallback={<main className="p-8 text-sm text-slate-500">Loading network monitor…</main>}>
+                    <NetworkMonitorPage />
+                  </Suspense>
+                }
+              />
               <Route path="/workspace/containers/:agentId/:containerId" element={<WorkspaceContainerDetailPage />}>
-                <Route index element={<ContainerOverviewPage />} />
+                <Route
+                  index
+                  element={
+                    <Suspense fallback={<main className="p-8 text-sm text-slate-500">Loading container overview…</main>}>
+                      <ContainerOverviewPage />
+                    </Suspense>
+                  }
+                />
                 <Route path="metrics" element={<ContainerMetricsPage />} />
                 <Route path="logs" element={<ContainerLogsPage />} />
                 <Route path="controls" element={<ContainerControlsPage />} />
