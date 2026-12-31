@@ -50,6 +50,7 @@ func (c *Client) DiscoverContainers(ctx context.Context, all bool) ([]domain.Con
 			entry.StartedAt = details.StartedAt
 			restartCount := details.RestartCount
 			entry.RestartCount = &restartCount
+			entry.Metrics = &domain.ContainerMetrics{CPU: details.CPU}
 		}
 
 		if entry.State == "running" {
@@ -57,13 +58,14 @@ func (c *Client) DiscoverContainers(ctx context.Context, all bool) ([]domain.Con
 			if err != nil {
 				slog.Warn("collect Docker container resource metrics", "container_id", item.ID, "error", err)
 			} else {
-				entry.MetricsAvailable = true
-				entry.CPUPercent = stats.CPUPercent
-				entry.CPUCount = stats.CPUCount
-				entry.MemoryUsage = stats.MemoryUsage
-				entry.MemoryLimit = stats.MemoryLimit
-				entry.NetworkRx = stats.NetworkRx
-				entry.NetworkTx = stats.NetworkTx
+				if entry.Metrics == nil {
+					entry.Metrics = &domain.ContainerMetrics{}
+				}
+				if stats.CPU != nil && entry.Metrics.CPU != nil {
+					stats.CPU.LimitAvailable = entry.Metrics.CPU.LimitAvailable
+					stats.CPU.LimitCores = entry.Metrics.CPU.LimitCores
+				}
+				entry.Metrics = &stats
 			}
 		}
 		containers = append(containers, entry)

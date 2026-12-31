@@ -233,11 +233,10 @@ func validateContainerInventory(containers []domain.Container) error {
 			len(container.Image) > 1024 ||
 			len(container.State) > 128 ||
 			len(container.Status) > 512 ||
-			container.CPUCount < 0 ||
-			container.CPUPercent < 0 ||
-			math.IsNaN(container.CPUPercent) ||
-			math.IsInf(container.CPUPercent, 0) ||
 			len(container.Ports) > 128 {
+			return ErrInvalidContainerInventory
+		}
+		if !validContainerMetrics(container.Metrics) {
 			return ErrInvalidContainerInventory
 		}
 		if container.RestartCount != nil && *container.RestartCount < 0 {
@@ -252,6 +251,34 @@ func validateContainerInventory(containers []domain.Container) error {
 		}
 	}
 	return nil
+}
+
+func validContainerMetrics(metrics *domain.ContainerMetrics) bool {
+	if metrics == nil {
+		return true
+	}
+	cpu := metrics.CPU
+	if cpu == nil {
+		return true
+	}
+	if cpu.OnlineCores < 0 ||
+		!validNonNegativeFinite(cpu.UtilizationPercent) ||
+		!validNonNegativeFinite(cpu.UserTimeSeconds) ||
+		!validNonNegativeFinite(cpu.SystemTimeSeconds) ||
+		!validNonNegativeFinite(cpu.ThrottledTimeSeconds) ||
+		!validNonNegativeFinite(cpu.ThrottledPercent) ||
+		cpu.ThrottledPercent > 100 {
+		return false
+	}
+	if cpu.LimitCores != nil &&
+		(*cpu.LimitCores <= 0 || !validNonNegativeFinite(*cpu.LimitCores)) {
+		return false
+	}
+	return true
+}
+
+func validNonNegativeFinite(value float64) bool {
+	return value >= 0 && !math.IsNaN(value) && !math.IsInf(value, 0)
 }
 
 func (s *AgentService) List(ctx context.Context, organizationID string) ([]domain.Agent, error) {

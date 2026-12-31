@@ -16,6 +16,7 @@ import (
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/config"
 	dockerclient "github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/infrastructure/docker"
 	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/registration"
+	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/telemetry"
 	httptransport "github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/transport/http"
 )
 
@@ -50,8 +51,19 @@ func Run(version string) (runErr error) {
 	}
 	if manager != nil {
 		slog.Info("Docker agent enrolled with manager", "agent_id", credentials.AgentID)
+		containerMetrics, err := telemetry.NewContainerMetricsExporter(ctx, credentials.AgentID, version)
+		if err != nil {
+			return fmt.Errorf("configure OpenTelemetry container metrics: %w", err)
+		}
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := containerMetrics.Shutdown(shutdownCtx); err != nil {
+				runErr = errors.Join(runErr, fmt.Errorf("shut down OpenTelemetry metrics: %w", err))
+			}
+		}()
 		go reportHeartbeats(ctx, docker, manager, *credentials, version, cfg.HeartbeatInterval)
-		go reportContainerEvents(ctx, docker, manager, *credentials, version)
+		go reportContainerEvents(ctx, docker, manager, containerMetrics, *credentials, version)
 	}
 
 	handler := httptransport.NewRouter(docker, application.NewContainerService(docker))
@@ -121,6 +133,7 @@ func reportContainerEvents(
 	ctx context.Context,
 	docker *dockerclient.Client,
 	manager *registration.Client,
+	containerMetrics *telemetry.ContainerMetricsExporter,
 	credentials registration.Credentials,
 	version string,
 ) {
@@ -137,6 +150,7 @@ func reportContainerEvents(
 			slog.Warn("discover Docker container inventory", "error", err)
 			return
 		}
+		containerMetrics.Record(containers)
 		if err := manager.Heartbeat(
 			inventoryCtx,
 			credentials,

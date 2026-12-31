@@ -1,5 +1,7 @@
 package domain
 
+import "time"
+
 type ContainerPort struct {
 	IP          string `json:"ip,omitempty"`
 	PrivatePort uint16 `json:"private_port"`
@@ -8,19 +10,45 @@ type ContainerPort struct {
 }
 
 type Container struct {
-	ID               string          `json:"id"`
-	Name             string          `json:"name"`
-	Image            string          `json:"image"`
-	State            string          `json:"state"`
-	Status           string          `json:"status"`
-	Ports            []ContainerPort `json:"ports,omitempty"`
-	StartedAt        string          `json:"started_at,omitempty"`
-	RestartCount     *int            `json:"restart_count,omitempty"`
-	MetricsAvailable bool            `json:"metrics_available,omitempty"`
-	CPUPercent       float64         `json:"cpu_percent,omitempty"`
-	CPUCount         int             `json:"cpu_count,omitempty"`
-	MemoryUsage      uint64          `json:"memory_usage,omitempty"`
-	MemoryLimit      uint64          `json:"memory_limit,omitempty"`
-	NetworkRx        uint64          `json:"network_rx,omitempty"`
-	NetworkTx        uint64          `json:"network_tx,omitempty"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Image        string            `json:"image"`
+	State        string            `json:"state"`
+	Status       string            `json:"status"`
+	Ports        []ContainerPort   `json:"ports,omitempty"`
+	StartedAt    string            `json:"started_at,omitempty"`
+	RestartCount *int              `json:"restart_count,omitempty"`
+	Metrics      *ContainerMetrics `json:"metrics,omitempty"`
+}
+
+type ContainerMetrics struct {
+	SampledAt *time.Time      `json:"sampled_at,omitempty"`
+	CPU       *CPUMetrics     `json:"cpu,omitempty"`
+	Memory    *MemoryMetrics  `json:"memory,omitempty"`
+	Network   *NetworkMetrics `json:"network,omitempty"`
+}
+
+type CPUMetrics struct {
+	Sampled              bool     `json:"sampled"`
+	UtilizationPercent   float64  `json:"utilization_percent,omitempty"`
+	OnlineCores          int      `json:"online_cores,omitempty"`
+	UserTimeSeconds      float64  `json:"user_time_seconds,omitempty"`
+	SystemTimeSeconds    float64  `json:"system_time_seconds,omitempty"`
+	LimitAvailable       bool     `json:"limit_available,omitempty"`
+	LimitCores           *float64 `json:"limit_cores,omitempty"`
+	ThrottlingAvailable  bool     `json:"throttling_available,omitempty"`
+	Periods              uint64   `json:"periods,omitempty"`
+	ThrottledPeriods     uint64   `json:"throttled_periods,omitempty"`
+	ThrottledTimeSeconds float64  `json:"throttled_time_seconds,omitempty"`
+	ThrottledPercent     float64  `json:"throttled_percent,omitempty"`
+}
+
+type MemoryMetrics struct {
+	UsageBytes uint64 `json:"usage_bytes"`
+	LimitBytes uint64 `json:"limit_bytes"`
+}
+
+type NetworkMetrics struct {
+	ReceivedBytes uint64 `json:"received_bytes"`
+	SentBytes     uint64 `json:"sent_bytes"`
 }

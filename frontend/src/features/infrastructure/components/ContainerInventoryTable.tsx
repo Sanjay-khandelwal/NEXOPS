@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ManagedAgent, ManagedContainer, ManagedContainerPort } from '../../agents/api/agentsApi'
+import { formatBytes } from '../metrics'
 
 export function ContainerInventoryTable({
   containers,
@@ -30,9 +31,7 @@ export function ContainerInventoryTable({
       <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="font-semibold text-slate-950">Container inventory</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            {filtered.length} shown · CPU and memory are sampled every 15 seconds
-          </p>
+          <p className="mt-1 text-xs text-slate-500">{filtered.length} shown · resource metrics sampled every 15 seconds</p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <label>
@@ -65,14 +64,15 @@ export function ContainerInventoryTable({
         </p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1180px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[1420px] border-collapse text-left text-sm">
             <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-3">Container</th>
                 {showHost && <th className="px-4 py-3">Host</th>}
                 <th className="px-4 py-3">Image</th>
                 <th className="px-4 py-3">State</th>
-                <th className="px-4 py-3 text-right">CPU</th>
+                <th className="px-4 py-3 text-right">CPU usage / time</th>
+                <th className="px-4 py-3">CPU limit / throttling</th>
                 <th className="px-4 py-3">Memory</th>
                 <th className="px-4 py-3">Ports</th>
                 <th className="px-4 py-3">Network RX / TX</th>
@@ -101,11 +101,42 @@ export function ContainerInventoryTable({
                     <p className="mt-1 max-w-40 text-xs text-slate-500">{container.status}</p>
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums text-slate-700">
-                    {container.metrics_available ? `${(container.cpu_percent ?? 0).toFixed(1)}%` : '—'}
+                    {container.metrics?.cpu?.sampled
+                      ? (
+                        <>
+                          <p>{(container.metrics.cpu.utilization_percent ?? 0).toFixed(1)}%</p>
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            User {formatDuration(container.metrics.cpu.user_time_seconds ?? 0)}
+                            {' · '}System {formatDuration(container.metrics.cpu.system_time_seconds ?? 0)}
+                          </p>
+                        </>
+                      )
+                      : '—'}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-slate-600">
+                    <p>
+                      Limit:{' '}
+                      {container.metrics?.cpu?.limit_available
+                        ? container.metrics.cpu.limit_cores
+                          ? `${container.metrics.cpu.limit_cores} cores`
+                          : 'No hard cap'
+                        : '—'}
+                    </p>
+                    <p className="mt-1">
+                      Throttled:{' '}
+                      {container.metrics?.cpu?.throttling_available
+                        ? `${(container.metrics.cpu.throttled_percent ?? 0).toFixed(1)}% of recent periods`
+                        : '—'}
+                    </p>
+                    {container.metrics?.cpu?.throttling_available && (
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        {formatDuration(container.metrics.cpu.throttled_time_seconds ?? 0)} cumulative
+                      </p>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-700">
-                    {container.metrics_available
-                      ? `${formatBytes(container.memory_usage ?? 0)} / ${formatBytes(container.memory_limit ?? 0)}`
+                    {container.metrics?.memory
+                      ? `${formatBytes(container.metrics.memory.usage_bytes)} / ${formatBytes(container.metrics.memory.limit_bytes)}`
                       : '—'}
                   </td>
                   <td className="max-w-64 px-4 py-3">
@@ -122,8 +153,8 @@ export function ContainerInventoryTable({
                     )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-slate-600">
-                    {container.metrics_available
-                      ? `${formatBytes(container.network_rx ?? 0)} / ${formatBytes(container.network_tx ?? 0)}`
+                    {container.metrics?.network
+                      ? `${formatBytes(container.metrics.network.received_bytes)} / ${formatBytes(container.metrics.network.sent_bytes)}`
                       : '—'}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600">
@@ -140,18 +171,17 @@ export function ContainerInventoryTable({
   )
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`
+function formatDuration(seconds: number): string {
+  if (seconds < 60) {
+    return `${seconds.toFixed(1)}s`
   }
-  const units = ['KB', 'MB', 'GB', 'TB']
-  let value = bytes / 1024
-  let index = 0
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024
-    index += 1
+  const minutes = Math.floor(seconds / 60)
+  const remainingSeconds = Math.floor(seconds % 60)
+  if (minutes < 60) {
+    return `${minutes}m ${remainingSeconds}s`
   }
-  return `${value.toFixed(1)} ${units[index]}`
+  const hours = Math.floor(minutes / 60)
+  return `${hours}h ${minutes % 60}m`
 }
 
 function formatPort(port: ManagedContainerPort): string {

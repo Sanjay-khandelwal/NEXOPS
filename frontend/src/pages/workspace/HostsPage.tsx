@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom'
-import { WorkspaceLayout } from '../components/layout/WorkspaceLayout'
-import { WorkspaceHeaderActions } from '../components/layout/WorkspaceHeaderActions'
-import { HostCard } from '../features/infrastructure/components/HostCard'
-import { InfrastructurePageHeader } from '../features/infrastructure/components/InfrastructurePageHeader'
-import { useInfrastructure } from '../features/infrastructure/state/InfrastructureContext'
-import { EmptyState, LoadingState } from './WorkspacePage'
+import { WorkspaceLayout } from '../../components/layout/WorkspaceLayout'
+import { WorkspaceHeaderActions } from '../../components/layout/WorkspaceHeaderActions'
+import { HostCard } from '../../features/infrastructure/components/HostCard'
+import { InfrastructurePageHeader } from '../../features/infrastructure/components/InfrastructurePageHeader'
+import { EmptyState, LoadingState } from '../../features/infrastructure/components/InfrastructureStates'
+import { useInfrastructure } from '../../features/infrastructure/state/InfrastructureContext'
 
 export function WorkspaceHostsPage() {
   const { agents, isLoading, selectedOrganizationId } = useInfrastructure()

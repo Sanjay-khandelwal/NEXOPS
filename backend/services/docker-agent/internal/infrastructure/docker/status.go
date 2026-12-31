@@ -5,61 +5,90 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/Sanjay-khandelwal/NEXOPS/backend/services/docker-agent/internal/domain"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 )
 
-type ContainerStats struct {
-	CPUPercent  float64 `json:"cpu_percent"`
-	CPUCount    int     `json:"cpu_count"`
-	MemoryUsage uint64  `json:"memory_usage"`
-	MemoryLimit uint64  `json:"memory_limit"`
-	NetworkRx   uint64  `json:"network_rx"`
-	NetworkTx   uint64  `json:"network_tx"`
-}
-
-func (c *Client) ContainerStats(ctx context.Context, id string) (ContainerStats, error) {
+func (c *Client) ContainerStats(ctx context.Context, id string) (domain.ContainerMetrics, error) {
 	res, err := c.cli.ContainerStats(ctx, id, client.ContainerStatsOptions{
 		IncludePreviousSample: true,
 	})
 	if err != nil {
-		return ContainerStats{}, fmt.Errorf("stats for container %q: %w", id, err)
+		return domain.ContainerMetrics{}, fmt.Errorf("stats for container %q: %w", id, err)
 	}
 	defer res.Body.Close()
 
-	var s container.StatsResponse
-	if err := json.NewDecoder(res.Body).Decode(&s); err != nil {
-		return ContainerStats{}, fmt.Errorf("decode stats: %w", err)
+	var sample container.StatsResponse
+	if err := json.NewDecoder(res.Body).Decode(&sample); err != nil {
+		return domain.ContainerMetrics{}, fmt.Errorf("decode stats: %w", err)
 	}
 
-	out := ContainerStats{
-		MemoryUsage: s.MemoryStats.Usage,
-		MemoryLimit: s.MemoryStats.Limit,
-		CPUCount:    int(s.CPUStats.OnlineCPUs),
+	return containerMetricsFromStats(sample), nil
+}
+
+func containerMetricsFromStats(sample container.StatsResponse) domain.ContainerMetrics {
+	metrics := domain.ContainerMetrics{
+		CPU: &domain.CPUMetrics{
+			Sampled:              true,
+			OnlineCores:          int(sample.CPUStats.OnlineCPUs),
+			UserTimeSeconds:      float64(sample.CPUStats.CPUUsage.UsageInUsermode) / 1e9,
+			SystemTimeSeconds:    float64(sample.CPUStats.CPUUsage.UsageInKernelmode) / 1e9,
+			Periods:              sample.CPUStats.ThrottlingData.Periods,
+			ThrottledPeriods:     sample.CPUStats.ThrottlingData.ThrottledPeriods,
+			ThrottledTimeSeconds: float64(sample.CPUStats.ThrottlingData.ThrottledTime) / 1e9,
+		},
+		Memory: &domain.MemoryMetrics{
+			UsageBytes: sample.MemoryStats.Usage,
+			LimitBytes: sample.MemoryStats.Limit,
+		},
+		Network: &domain.NetworkMetrics{},
 	}
-	if out.CPUCount == 0 {
-		out.CPUCount = len(s.CPUStats.CPUUsage.PercpuUsage)
+	if !sample.Read.IsZero() {
+		readAt := sample.Read
+		metrics.SampledAt = &readAt
+	}
+	if metrics.CPU.OnlineCores == 0 {
+		metrics.CPU.OnlineCores = len(sample.CPUStats.CPUUsage.PercpuUsage)
 	}
 
-	// Remove file cache, as "docker stats" does.
-	cache, ok := s.MemoryStats.Stats["inactive_file"] // cgroup v2
+	// Match Docker's stats display by excluding inactive file cache.
+	cache, ok := sample.MemoryStats.Stats["inactive_file"] // cgroup v2
 	if !ok {
-		cache = s.MemoryStats.Stats["total_inactive_file"] // cgroup v1
+		cache = sample.MemoryStats.Stats["total_inactive_file"] // cgroup v1
 	}
-	if cache < out.MemoryUsage {
-		out.MemoryUsage -= cache
-	}
-
-	cpu := float64(s.CPUStats.CPUUsage.TotalUsage) - float64(s.PreCPUStats.CPUUsage.TotalUsage)
-	system := float64(s.CPUStats.SystemUsage) - float64(s.PreCPUStats.SystemUsage)
-	if cpu > 0 && system > 0 {
-		out.CPUPercent = cpu / system * float64(out.CPUCount) * 100
+	if cache < metrics.Memory.UsageBytes {
+		metrics.Memory.UsageBytes -= cache
 	}
 
-	for _, n := range s.Networks {
-		out.NetworkRx += n.RxBytes
-		out.NetworkTx += n.TxBytes
+	cpuDelta := float64(sample.CPUStats.CPUUsage.TotalUsage) -
+		float64(sample.PreCPUStats.CPUUsage.TotalUsage)
+	systemDelta := float64(sample.CPUStats.SystemUsage) -
+		float64(sample.PreCPUStats.SystemUsage)
+	if cpuDelta > 0 && systemDelta > 0 {
+		metrics.CPU.UtilizationPercent =
+			cpuDelta / systemDelta * float64(metrics.CPU.OnlineCores) * 100
 	}
 
-	return out, nil
+	if !sample.Read.IsZero() && !sample.PreRead.IsZero() && sample.Read.After(sample.PreRead) {
+		metrics.CPU.ThrottlingAvailable = true
+		previous := sample.PreCPUStats.ThrottlingData
+		current := sample.CPUStats.ThrottlingData
+		if current.Periods >= previous.Periods &&
+			current.ThrottledPeriods >= previous.ThrottledPeriods {
+			periods := current.Periods - previous.Periods
+			throttledPeriods := current.ThrottledPeriods - previous.ThrottledPeriods
+			if periods > 0 {
+				metrics.CPU.ThrottledPercent =
+					float64(throttledPeriods) / float64(periods) * 100
+			}
+		}
+	}
+
+	for _, network := range sample.Networks {
+		metrics.Network.ReceivedBytes += network.RxBytes
+		metrics.Network.SentBytes += network.TxBytes
+	}
+
+	return metrics
 }

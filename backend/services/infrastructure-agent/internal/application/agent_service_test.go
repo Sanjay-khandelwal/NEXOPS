@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -185,23 +186,35 @@ func TestHeartbeatStoresContainerInventory(t *testing.T) {
 	updates, unsubscribe := service.SubscribeInventory("org-1")
 	defer unsubscribe()
 	containers := []domain.Container{{
-		ID:               "container-1",
-		Name:             "web",
-		Image:            "nginx:latest",
-		State:            "running",
-		Status:           "Up 3 minutes",
-		Ports:            []domain.ContainerPort{{PrivatePort: 80, PublicPort: 8080, Protocol: "tcp"}},
-		StartedAt:        "2026-01-01T00:00:00Z",
-		MetricsAvailable: true,
-		CPUPercent:       2.5,
-		CPUCount:         8,
-		MemoryUsage:      1024,
-		MemoryLimit:      4096,
-		NetworkRx:        512,
-		NetworkTx:        256,
+		ID:        "container-1",
+		Name:      "web",
+		Image:     "nginx:latest",
+		State:     "running",
+		Status:    "Up 3 minutes",
+		Ports:     []domain.ContainerPort{{PrivatePort: 80, PublicPort: 8080, Protocol: "tcp"}},
+		StartedAt: "2026-01-01T00:00:00Z",
+		Metrics: &domain.ContainerMetrics{
+			CPU: &domain.CPUMetrics{
+				Sampled:              true,
+				UtilizationPercent:   2.5,
+				OnlineCores:          8,
+				UserTimeSeconds:      12.5,
+				SystemTimeSeconds:    3.25,
+				LimitAvailable:       true,
+				ThrottlingAvailable:  true,
+				Periods:              120,
+				ThrottledPeriods:     12,
+				ThrottledTimeSeconds: 0.75,
+				ThrottledPercent:     10,
+			},
+			Memory:  &domain.MemoryMetrics{UsageBytes: 1024, LimitBytes: 4096},
+			Network: &domain.NetworkMetrics{ReceivedBytes: 512, SentBytes: 256},
+		},
 	}}
 	restartCount := 2
+	cpuLimit := 1.5
 	containers[0].RestartCount = &restartCount
+	containers[0].Metrics.CPU.LimitCores = &cpuLimit
 
 	if err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers); err != nil {
 		t.Fatal(err)
@@ -210,9 +223,20 @@ func TestHeartbeatStoresContainerInventory(t *testing.T) {
 		t.Fatalf("stored containers = %+v", repository.heartbeatContainers)
 	}
 	stored := repository.heartbeatContainers[0]
-	if stored.CPUPercent != 2.5 || stored.MemoryUsage != 1024 || len(stored.Ports) != 1 ||
+	if stored.Metrics == nil || stored.Metrics.CPU == nil ||
+		stored.Metrics.CPU.UtilizationPercent != 2.5 ||
+		stored.Metrics.Memory == nil || stored.Metrics.Memory.UsageBytes != 1024 ||
+		len(stored.Ports) != 1 ||
 		stored.Ports[0].PublicPort != 8080 || stored.RestartCount == nil || *stored.RestartCount != 2 {
 		t.Fatalf("stored monitoring data = %+v", stored)
+	}
+	if stored.Metrics.CPU.UserTimeSeconds != 12.5 ||
+		stored.Metrics.CPU.SystemTimeSeconds != 3.25 ||
+		stored.Metrics.CPU.LimitCores == nil ||
+		*stored.Metrics.CPU.LimitCores != 1.5 ||
+		!stored.Metrics.CPU.ThrottlingAvailable ||
+		stored.Metrics.CPU.ThrottledPercent != 10 {
+		t.Fatalf("stored CPU monitoring data = %+v", stored)
 	}
 	select {
 	case <-updates:
@@ -226,6 +250,21 @@ func TestHeartbeatRejectsInvalidContainerPort(t *testing.T) {
 	containers := []domain.Container{{
 		ID:    "container-1",
 		Ports: []domain.ContainerPort{{PrivatePort: 80, Protocol: "invalid"}},
+	}}
+
+	err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers)
+	if !errors.Is(err, ErrInvalidContainerInventory) {
+		t.Fatalf("error = %v, want ErrInvalidContainerInventory", err)
+	}
+}
+
+func TestHeartbeatRejectsInvalidNestedCPUMetrics(t *testing.T) {
+	service := NewAgentService(&agentRepositoryStub{}, time.Minute, time.Minute)
+	containers := []domain.Container{{
+		ID: "container-1",
+		Metrics: &domain.ContainerMetrics{
+			CPU: &domain.CPUMetrics{Sampled: true, UtilizationPercent: math.NaN()},
+		},
 	}}
 
 	err := service.Heartbeat(context.Background(), "credential", "v1", "connected", &containers)

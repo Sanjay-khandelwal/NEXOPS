@@ -1,10 +1,10 @@
-import { WorkspaceLayout } from '../components/layout/WorkspaceLayout'
-import { WorkspaceHeaderActions } from '../components/layout/WorkspaceHeaderActions'
-import { ContainerInventoryTable } from '../features/infrastructure/components/ContainerInventoryTable'
-import { InfrastructurePageHeader } from '../features/infrastructure/components/InfrastructurePageHeader'
-import { getContainerEntries } from '../features/infrastructure/metrics'
-import { useInfrastructure } from '../features/infrastructure/state/InfrastructureContext'
-import { EmptyState, LoadingState } from './WorkspacePage'
+import { WorkspaceLayout } from '../../components/layout/WorkspaceLayout'
+import { WorkspaceHeaderActions } from '../../components/layout/WorkspaceHeaderActions'
+import { ContainerInventoryTable } from '../../features/infrastructure/components/ContainerInventoryTable'
+import { InfrastructurePageHeader } from '../../features/infrastructure/components/InfrastructurePageHeader'
+import { EmptyState, LoadingState } from '../../features/infrastructure/components/InfrastructureStates'
+import { getContainerEntries } from '../../features/infrastructure/metrics'
+import { useInfrastructure } from '../../features/infrastructure/state/InfrastructureContext'
 
 export function WorkspaceContainersPage() {
   const { agents, isLoading, selectedOrganizationId } = useInfrastructure()

@@ -9,6 +9,8 @@ services:
     environment:
       DOCKER_HOST: ${DOCKER_HOST:-unix:///var/run/docker.sock}
       GIN_MODE: release
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-}
     user: "10001:10001"
     group_add:
       - "${DOCKER_GID:?Set DOCKER_GID to the group ID of the Docker socket}"

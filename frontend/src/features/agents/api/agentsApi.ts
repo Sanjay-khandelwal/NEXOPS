@@ -26,13 +26,7 @@ export interface ManagedContainer {
   ports?: ManagedContainerPort[] | null
   started_at?: string
   restart_count?: number
-  metrics_available?: boolean
-  cpu_percent?: number
-  cpu_count?: number
-  memory_usage?: number
-  memory_limit?: number
-  network_rx?: number
-  network_tx?: number
+  metrics?: ManagedContainerMetrics | null
 }
 
 export interface ManagedContainerPort {
@@ -40,6 +34,34 @@ export interface ManagedContainerPort {
   private_port: number
   public_port?: number
   protocol: string
+}
+
+export interface ManagedContainerMetrics {
+  sampled_at?: string
+  cpu?: ManagedContainerCPUMetrics | null
+  memory?: {
+    usage_bytes: number
+    limit_bytes: number
+  } | null
+  network?: {
+    received_bytes: number
+    sent_bytes: number
+  } | null
+}
+
+export interface ManagedContainerCPUMetrics {
+  sampled: boolean
+  utilization_percent?: number
+  online_cores?: number
+  user_time_seconds?: number
+  system_time_seconds?: number
+  limit_available?: boolean
+  limit_cores?: number | null
+  throttling_available?: boolean
+  periods?: number
+  throttled_periods?: number
+  throttled_time_seconds?: number
+  throttled_percent?: number
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -77,14 +99,58 @@ function isManagedContainer(value: unknown): value is ManagedContainer {
       (Array.isArray(value.ports) && value.ports.every(isManagedContainerPort))) &&
     (value.started_at === undefined || typeof value.started_at === 'string') &&
     (value.restart_count === undefined || isNonNegativeInteger(value.restart_count)) &&
-    (value.metrics_available === undefined || typeof value.metrics_available === 'boolean') &&
-    (value.cpu_percent === undefined || isNonNegativeNumber(value.cpu_percent)) &&
-    (value.cpu_count === undefined || isNonNegativeInteger(value.cpu_count)) &&
-    (value.memory_usage === undefined || isNonNegativeNumber(value.memory_usage)) &&
-    (value.memory_limit === undefined || isNonNegativeNumber(value.memory_limit)) &&
-    (value.network_rx === undefined || isNonNegativeNumber(value.network_rx)) &&
-    (value.network_tx === undefined || isNonNegativeNumber(value.network_tx))
+    (value.metrics === undefined ||
+      value.metrics === null ||
+      isManagedContainerMetrics(value.metrics))
   )
+}
+
+function isManagedContainerMetrics(value: unknown): value is ManagedContainerMetrics {
+  return (
+    isRecord(value) &&
+    (value.sampled_at === undefined || typeof value.sampled_at === 'string') &&
+    (value.cpu === undefined || value.cpu === null || isManagedContainerCPUMetrics(value.cpu)) &&
+    (value.memory === undefined ||
+      value.memory === null ||
+      (isRecord(value.memory) &&
+        isNonNegativeNumber(value.memory.usage_bytes) &&
+        isNonNegativeNumber(value.memory.limit_bytes))) &&
+    (value.network === undefined ||
+      value.network === null ||
+      (isRecord(value.network) &&
+        isNonNegativeNumber(value.network.received_bytes) &&
+        isNonNegativeNumber(value.network.sent_bytes)))
+  )
+}
+
+function isManagedContainerCPUMetrics(value: unknown): value is ManagedContainerCPUMetrics {
+  return (
+    isRecord(value) &&
+    typeof value.sampled === 'boolean' &&
+    optionalNonNegativeNumber(value.utilization_percent) &&
+    optionalNonNegativeInteger(value.online_cores) &&
+    optionalNonNegativeNumber(value.user_time_seconds) &&
+    optionalNonNegativeNumber(value.system_time_seconds) &&
+    (value.limit_available === undefined || typeof value.limit_available === 'boolean') &&
+    (value.limit_cores === undefined ||
+      value.limit_cores === null ||
+      (isNonNegativeNumber(value.limit_cores) && value.limit_cores > 0)) &&
+    (value.throttling_available === undefined ||
+      typeof value.throttling_available === 'boolean') &&
+    optionalNonNegativeInteger(value.periods) &&
+    optionalNonNegativeInteger(value.throttled_periods) &&
+    optionalNonNegativeNumber(value.throttled_time_seconds) &&
+    (value.throttled_percent === undefined ||
+      (isNonNegativeNumber(value.throttled_percent) && value.throttled_percent <= 100))
+  )
+}
+
+function optionalNonNegativeInteger(value: unknown): boolean {
+  return value === undefined || isNonNegativeInteger(value)
+}
+
+function optionalNonNegativeNumber(value: unknown): boolean {
+  return value === undefined || isNonNegativeNumber(value)
 }
 
 function isManagedContainerPort(value: unknown): value is ManagedContainerPort {

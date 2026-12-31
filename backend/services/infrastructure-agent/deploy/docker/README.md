@@ -49,8 +49,9 @@ endpoint streams inventory updates to dashboard clients. Agents authenticate
 heartbeats and inventory reports with their own revocable credentials.
 
 The manager tracks agent name, organization, runtime, version, health, and
-last-seen time. It also stores the latest container inventory, including port
-mappings, start times, restart counts, and sampled CPU, memory, and cumulative
-network usage. Inventory is returned only through the authenticated
-organization-scoped agent list. Environment variables, logs, and container
-contents are not collected.
+last-seen time. It also stores the latest container inventory. Container
+resource samples are grouped under `metrics.cpu`, `metrics.memory`, and
+`metrics.network`; CPU includes utilization, user/system CPU time, configured
+limits, and throttling where the Docker Engine reports them. Inventory is
+returned only through the authenticated organization-scoped agent list.
+Environment variables, logs, and container contents are not collected.

@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { WorkspaceLayout } from '../components/layout/WorkspaceLayout'
-import { WorkspaceHeaderActions } from '../components/layout/WorkspaceHeaderActions'
-import { ActivityTimeline } from '../features/infrastructure/components/ActivityTimeline'
-import { InfrastructurePageHeader } from '../features/infrastructure/components/InfrastructurePageHeader'
-import { useInfrastructure } from '../features/infrastructure/state/InfrastructureContext'
-import { EmptyState, LoadingState } from './WorkspacePage'
+import { WorkspaceLayout } from '../../components/layout/WorkspaceLayout'
+import { WorkspaceHeaderActions } from '../../components/layout/WorkspaceHeaderActions'
+import { ActivityTimeline } from '../../features/infrastructure/components/ActivityTimeline'
+import { InfrastructurePageHeader } from '../../features/infrastructure/components/InfrastructurePageHeader'
+import { EmptyState, LoadingState } from '../../features/infrastructure/components/InfrastructureStates'
+import { useInfrastructure } from '../../features/infrastructure/state/InfrastructureContext'
 
 export function WorkspaceActivityPage() {
   const { agents, isLoading, selectedOrganizationId, activity } = useInfrastructure()

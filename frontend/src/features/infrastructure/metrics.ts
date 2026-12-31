@@ -9,20 +9,20 @@ export function getContainerEntries(agents: ManagedAgent[]) {
 export function getInfrastructureMetrics(agents: ManagedAgent[]) {
   const entries = getContainerEntries(agents)
   const running = entries.filter(({ container }) => container.state === 'running')
-  const sampled = running.filter(({ container }) => container.metrics_available)
+  const sampled = running.filter(({ container }) => container.metrics?.cpu?.sampled === true)
   const cpuPercent = sampled.reduce(
-    (total, { container }) => total + (container.cpu_percent ?? 0),
+    (total, { container }) => total + (container.metrics?.cpu?.utilization_percent ?? 0),
     0,
   )
   const memoryUsage = sampled.reduce(
-    (total, { container }) => total + (container.memory_usage ?? 0),
+    (total, { container }) => total + (container.metrics?.memory?.usage_bytes ?? 0),
     0,
   )
   const cpuCapacity = agents.reduce((total, agent) => {
     const hostCpuCount = sampled.reduce(
       (count, entry) =>
         entry.agent.id === agent.id
-          ? Math.max(count, entry.container.cpu_count ?? 0)
+          ? Math.max(count, entry.container.metrics?.cpu?.online_cores ?? 0)
           : count,
       0,
     )

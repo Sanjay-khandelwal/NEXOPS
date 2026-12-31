@@ -9,6 +9,15 @@ mappings, start times, restart counts, and CPU, memory, and cumulative network
 usage for running containers. It does not send environment variables, logs, or
 container contents.
 
+CPU metrics are collected from Docker Engine's stats API and emitted as
+OpenTelemetry metrics when `OTEL_EXPORTER_OTLP_ENDPOINT` or
+`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` is configured. The agent uses OTLP over
+HTTP/protobuf. For a customer install, export the collector endpoint in the host
+shell before running the generated install command, for example
+`export OTEL_EXPORTER_OTLP_ENDPOINT=http://host.docker.internal:4318`. Without
+an endpoint, the dashboard inventory still carries sampled metrics and no
+external telemetry export is attempted.
+
 ## Publish a versioned Docker Hub image
 
 The customer installer defaults to `sanjay932/nexops:tagname`. Build and push

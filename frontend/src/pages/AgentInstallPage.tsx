@@ -102,6 +102,8 @@ docker run -d --name nexops-docker-agent \\
   -e AGENT_MANAGER_URL="$AGENT_MANAGER_URL" \\
   -e AGENT_ENROLLMENT_TOKEN_FILE=/run/secrets/agent_enrollment_token \\
   -e AGENT_STATE_DIR=/var/lib/docker-agent \\
+  -e OTEL_EXPORTER_OTLP_ENDPOINT \\
+  -e OTEL_EXPORTER_OTLP_METRICS_ENDPOINT \\
   -v /var/run/docker.sock:/var/run/docker.sock:ro \\
   -v nexops-docker-agent-state:/var/lib/docker-agent \\
   -v "$AGENT_ENROLLMENT_TOKEN_FILE:/run/secrets/agent_enrollment_token:ro" \\
